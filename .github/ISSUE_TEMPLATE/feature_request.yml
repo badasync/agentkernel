@@ -1,0 +1,31 @@
+name: Engineering task / feature request
+description: Propose a scoped engineering change aligned with the Agent Kernel roadmap.
+title: "feat: "
+labels: []
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What gap or requirement does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed scope & affected crates
+      placeholder: "ak-core / ak-store / ak-runtime / ak-cli / docs"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Verifiable conditions for closing this issue.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies & risks
+      placeholder: "Blocks / blocked by #issue; schema or compatibility impact"
