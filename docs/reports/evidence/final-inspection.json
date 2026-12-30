@@ -1,0 +1,196 @@
+{
+  "projection": {
+    "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+    "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+    "state": "Completed",
+    "next_sequence": 9,
+    "event_count": 8,
+    "started_at": "2026-12-30T23:22:05.404485185Z",
+    "ended_at": "2026-12-30T23:22:05.416773788Z",
+    "objective": "Demonstrate a persistent, redacted Agent Kernel flight recording",
+    "outcome": "Mock agent completed; no external model or tool was contacted",
+    "error": null,
+    "cancellation_reason": null,
+    "model_exchanges": [
+      {
+        "request_event_id": "f78f88c4-9ade-424a-a417-e34b36bf330b",
+        "provider": "mock",
+        "model": "mock-deterministic-v1",
+        "prompt": "Local mock request. The registered canary is [REDACTED]; acknowledge without external calls.",
+        "response": {
+          "provider": "mock",
+          "model": "mock-deterministic-v1",
+          "response": "Mock response: acknowledged locally with canary [REDACTED]."
+        }
+      }
+    ],
+    "tool_calls": [
+      {
+        "proposed_event_id": "49a1bd2b-15f7-4157-a785-ca861da260d9",
+        "started_event_id": "3d11906e-7461-4309-b78b-0c8e78cb34ec",
+        "tool": "mock.echo",
+        "input": {
+          "message": "in-memory mock echo",
+          "nested": {
+            "[REDACTED]": "secret used as an object key",
+            "canary": "Bearer [REDACTED]"
+          }
+        },
+        "state": "Completed",
+        "output": {
+          "canary": "[REDACTED]",
+          "echo": "in-memory mock echo"
+        },
+        "error": null
+      }
+    ],
+    "checkpoints": [
+      "bcb51e01-3ae2-4882-962c-4058e947ed1c"
+    ]
+  },
+  "events": [
+    {
+      "schema_version": 1,
+      "event_id": "dc236a88-f589-48ea-87e4-66a08aba5314",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 1,
+      "timestamp_utc": "2026-12-30T23:22:05.404485185Z",
+      "event_type": "RunStarted",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": null,
+      "payload": {
+        "kind": "RunStarted",
+        "objective": "Demonstrate a persistent, redacted Agent Kernel flight recording"
+      },
+      "payload_digest": "sha256:49e04275a901ee2da861fb58369e2cf608ab0c497081aceb2fb1005daa6bbe46"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "f78f88c4-9ade-424a-a417-e34b36bf330b",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 2,
+      "timestamp_utc": "2026-12-30T23:22:05.406326395Z",
+      "event_type": "ModelRequested",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "dc236a88-f589-48ea-87e4-66a08aba5314",
+      "payload": {
+        "kind": "ModelRequested",
+        "provider": "mock",
+        "model": "mock-deterministic-v1",
+        "prompt": "Local mock request. The registered canary is [REDACTED]; acknowledge without external calls."
+      },
+      "payload_digest": "sha256:6132ff8c57b1f23147197638f39b22da25a85a748a34048be3ba037c881458b3"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "9946511e-4ed4-474f-93d6-f8053afcda66",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 3,
+      "timestamp_utc": "2026-12-30T23:22:05.40807025Z",
+      "event_type": "ModelResponded",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "f78f88c4-9ade-424a-a417-e34b36bf330b",
+      "payload": {
+        "kind": "ModelResponded",
+        "provider": "mock",
+        "model": "mock-deterministic-v1",
+        "response": "Mock response: acknowledged locally with canary [REDACTED]."
+      },
+      "payload_digest": "sha256:2ac8082eb444b60a6788e3673b35abb7a24850c08b91c5792b8cf1304afad5dc"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "49a1bd2b-15f7-4157-a785-ca861da260d9",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 4,
+      "timestamp_utc": "2026-12-30T23:22:05.40986947Z",
+      "event_type": "ToolProposed",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "9946511e-4ed4-474f-93d6-f8053afcda66",
+      "payload": {
+        "kind": "ToolProposed",
+        "tool": "mock.echo",
+        "input": {
+          "message": "in-memory mock echo",
+          "nested": {
+            "[REDACTED]": "secret used as an object key",
+            "canary": "Bearer [REDACTED]"
+          }
+        }
+      },
+      "payload_digest": "sha256:a390b6b623d02467daa07af7374cbadcaf1b1e1f6ea277767e6bc81404cfc712"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "3d11906e-7461-4309-b78b-0c8e78cb34ec",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 5,
+      "timestamp_utc": "2026-12-30T23:22:05.41301411Z",
+      "event_type": "ToolStarted",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "49a1bd2b-15f7-4157-a785-ca861da260d9",
+      "payload": {
+        "kind": "ToolStarted",
+        "tool": "mock.echo",
+        "input": {
+          "message": "in-memory mock echo",
+          "nested": {
+            "[REDACTED]": "secret used as an object key",
+            "canary": "Bearer [REDACTED]"
+          }
+        }
+      },
+      "payload_digest": "sha256:c9a032ef0600b98a8b9addae77c47896de27979c864ee9c5ccfd228dd3f413a1"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "99589490-c690-4cbe-9358-18baba112619",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 6,
+      "timestamp_utc": "2026-12-30T23:22:05.41395884Z",
+      "event_type": "ToolCompleted",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "3d11906e-7461-4309-b78b-0c8e78cb34ec",
+      "payload": {
+        "kind": "ToolCompleted",
+        "tool": "mock.echo",
+        "output": {
+          "canary": "[REDACTED]",
+          "echo": "in-memory mock echo"
+        }
+      },
+      "payload_digest": "sha256:f03a8083ba71f1df0974bc6f80d4de29a58c709e1150bae462ba1821ace93572"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "8931b393-a4fa-4d1c-908f-5268e86e1513",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 7,
+      "timestamp_utc": "2026-12-30T23:22:05.415834367Z",
+      "event_type": "CheckpointSaved",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "99589490-c690-4cbe-9358-18baba112619",
+      "payload": {
+        "kind": "CheckpointSaved",
+        "checkpoint_id": "bcb51e01-3ae2-4882-962c-4058e947ed1c",
+        "last_sequence": 6
+      },
+      "payload_digest": "sha256:13ccfed6238e8870828611a17192366437447579fd91fd2747c23767c63faf4c"
+    },
+    {
+      "schema_version": 1,
+      "event_id": "3751ac4e-dd0b-4a36-9784-1b4ae8261036",
+      "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "sequence": 8,
+      "timestamp_utc": "2026-12-30T23:22:05.416773788Z",
+      "event_type": "RunCompleted",
+      "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+      "causation_id": "8931b393-a4fa-4d1c-908f-5268e86e1513",
+      "payload": {
+        "kind": "RunCompleted",
+        "outcome": "Mock agent completed; no external model or tool was contacted"
+      },
+      "payload_digest": "sha256:ae2b859c14d2493c53342667bdfdfa2906500e6e9823807607ae32c655e39da5"
+    }
+  ]
+}

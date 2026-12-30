@@ -1,0 +1,49 @@
+{
+  "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+  "correlation_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+  "state": "Completed",
+  "next_sequence": 9,
+  "event_count": 8,
+  "started_at": "2026-12-30T23:22:05.404485185Z",
+  "ended_at": "2026-12-30T23:22:05.416773788Z",
+  "objective": "Demonstrate a persistent, redacted Agent Kernel flight recording",
+  "outcome": "Mock agent completed; no external model or tool was contacted",
+  "error": null,
+  "cancellation_reason": null,
+  "model_exchanges": [
+    {
+      "request_event_id": "f78f88c4-9ade-424a-a417-e34b36bf330b",
+      "provider": "mock",
+      "model": "mock-deterministic-v1",
+      "prompt": "Local mock request. The registered canary is [REDACTED]; acknowledge without external calls.",
+      "response": {
+        "provider": "mock",
+        "model": "mock-deterministic-v1",
+        "response": "Mock response: acknowledged locally with canary [REDACTED]."
+      }
+    }
+  ],
+  "tool_calls": [
+    {
+      "proposed_event_id": "49a1bd2b-15f7-4157-a785-ca861da260d9",
+      "started_event_id": "3d11906e-7461-4309-b78b-0c8e78cb34ec",
+      "tool": "mock.echo",
+      "input": {
+        "message": "in-memory mock echo",
+        "nested": {
+          "[REDACTED]": "secret used as an object key",
+          "canary": "Bearer [REDACTED]"
+        }
+      },
+      "state": "Completed",
+      "output": {
+        "canary": "[REDACTED]",
+        "echo": "in-memory mock echo"
+      },
+      "error": null
+    }
+  ],
+  "checkpoints": [
+    "bcb51e01-3ae2-4882-962c-4058e947ed1c"
+  ]
+}

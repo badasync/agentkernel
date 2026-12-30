@@ -1,0 +1,19 @@
+[package]
+name = "ak-store"
+description = "Embedded transactional event store for Agent Kernel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+ak-core.workspace = true
+redb.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+time.workspace = true
+uuid.workspace = true

@@ -1,0 +1,99 @@
+   Compiling ak-cli v0.1.0 (<WORKSPACE>/crates/ak-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/main.rs (target/debug/deps/agent_kernel-dc983d3609842788)
+
+running 1 test
+test output_tests::output_errors_are_returned_without_panicking ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/deps/cli-5563cc3a7e5e3a64)
+
+running 3 tests
+test read_commands_do_not_create_a_missing_database ... ok
+test export_never_overwrites_and_invalid_runs_fail_cleanly ... ok
+test complete_cli_workflow_survives_process_restarts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/debug/deps/ak_core-05c6ff9fbd59f911)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lifecycle.rs (target/debug/deps/lifecycle-910121f4a68b6e19)
+
+running 11 tests
+test failed_and_cancelled_histories_are_valid_terminal_projections ... ok
+test envelope_round_trip_preserves_schema_and_digest ... ok
+test payload_tampering_is_rejected ... ok
+test schema_type_and_timestamp_validation_fail_closed ... ok
+test first_event_and_terminal_transitions_are_enforced ... ok
+test successful_history_projects_recorded_results ... ok
+test projection_timestamps_are_rfc3339_strings ... ok
+test contradictory_tool_names_and_inputs_are_rejected ... ok
+test operation_order_and_causation_are_enforced ... ok
+test run_correlation_causation_and_duplicate_ids_are_enforced ... ok
+test sequence_gaps_are_rejected ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/deps/ak_runtime-caa6921c8df74b69)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/recording.rs (target/debug/deps/recording-a37a2ccc77fd8e8a)
+
+running 6 tests
+test store_errors_remain_typed ... ok
+test redaction_is_recursive_literal_and_leftmost_longest ... ok
+test replay_uses_only_the_supplied_recorded_events ... ok
+test replay_rejects_valid_but_incomplete_history ... ok
+test arbitrary_registered_secrets_are_removed ... ok
+test recording_restart_export_and_replay_preserve_projection ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/debug/deps/ak_store-bad47a023b645541)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/store.rs (target/debug/deps/store-c98cf8ed7ea31308)
+
+running 10 tests
+test runs_are_isolated_and_event_ids_are_globally_unique ... ok
+test truncated_database_returns_an_error_without_panicking ... ok
+test read_only_open_does_not_create_or_append ... ok
+test stale_append_and_invalid_batch_are_atomic ... ok
+test second_process_style_open_is_rejected ... ok
+test committed_events_survive_restart ... ok
+test unknown_database_schema_is_rejected ... ok
+test payload_corruption_and_sequence_gaps_fail_closed_on_reopen ... ok
+test orphaned_events_and_damaged_id_indexes_are_rejected ... ok
+test noncanonical_uuid_index_encodings_are_rejected ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+   Doc-tests ak_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ak_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ak_store
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

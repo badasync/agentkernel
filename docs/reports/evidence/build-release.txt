@@ -1,0 +1,2 @@
+   Compiling ak-cli v0.1.0 (<WORKSPACE>/crates/ak-cli)
+    Finished `release` profile [optimized] target(s) in 12.36s

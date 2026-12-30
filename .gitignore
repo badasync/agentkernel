@@ -1,0 +1,5 @@
+/target
+*.redb
+*.redb.lock
+*.jsonl
+.DS_Store

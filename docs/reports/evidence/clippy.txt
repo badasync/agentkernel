@@ -1,0 +1,2 @@
+    Checking ak-cli v0.1.0 (<WORKSPACE>/crates/ak-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.25s

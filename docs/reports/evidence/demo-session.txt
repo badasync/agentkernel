@@ -1,0 +1,76 @@
+{
+  "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+  "state": "Completed",
+  "started_at": "2026-12-30T23:22:05.404485185Z",
+  "event_count": 8,
+  "model_exchanges": [
+    {
+      "request_event_id": "f78f88c4-9ade-424a-a417-e34b36bf330b",
+      "provider": "mock",
+      "model": "mock-deterministic-v1",
+      "prompt": "Local mock request. The registered canary is [REDACTED]; acknowledge without external calls.",
+      "response": {
+        "provider": "mock",
+        "model": "mock-deterministic-v1",
+        "response": "Mock response: acknowledged locally with canary [REDACTED]."
+      }
+    }
+  ],
+  "tool_calls": [
+    {
+      "proposed_event_id": "49a1bd2b-15f7-4157-a785-ca861da260d9",
+      "started_event_id": "3d11906e-7461-4309-b78b-0c8e78cb34ec",
+      "tool": "mock.echo",
+      "input": {
+        "message": "in-memory mock echo",
+        "nested": {
+          "[REDACTED]": "secret used as an object key",
+          "canary": "Bearer [REDACTED]"
+        }
+      },
+      "state": "Completed",
+      "output": {
+        "canary": "[REDACTED]",
+        "echo": "in-memory mock echo"
+      },
+      "error": null
+    }
+  ]
+}
+RUN ID                                STATE      EVENTS  STARTED UTC
+f6f67db8-c62f-4592-8d13-444bfef14c98  Completed       8  2026-12-30 23:22:05.404485185 +00:00:00
+{
+  "projection": {
+    "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+    "state": "Completed",
+    "event_count": 8
+  },
+  "sequences": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "event_types": [
+    "RunStarted",
+    "ModelRequested",
+    "ModelResponded",
+    "ToolProposed",
+    "ToolStarted",
+    "ToolCompleted",
+    "CheckpointSaved",
+    "RunCompleted"
+  ]
+}
+{
+  "run_id": "f6f67db8-c62f-4592-8d13-444bfef14c98",
+  "state": "Completed",
+  "event_count": 8,
+  "outcome": "Mock agent completed; no external model or tool was contacted"
+}
+Exported run f6f67db8-c62f-4592-8d13-444bfef14c98 to docs/reports/evidence/final-run.jsonl
+true
