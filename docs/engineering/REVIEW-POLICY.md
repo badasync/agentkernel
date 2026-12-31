@@ -25,5 +25,18 @@ Every finding must cite: **severity** (`Critical` / `High` / `Medium` / `Low`), 
 
 ## Commit Binding & Single-Account Disclosure
 
-- Approval applies **only** to the exact commit SHA reviewed; material updates require re-review.
+- Approval applies **only** to the exact commit SHA reviewed. Every new head requires re-review.
 - An AI sub-agent review is **not** equivalent to a separate human GitHub account approval. When operating under a single GitHub account, agents must never fabricate independent GitHub approvals and must request owner approval where required.
+
+## Autonomous review under a shared account
+
+The owner reduced required GitHub approvals from one to zero. Every PR still needs
+a separate AI reviewer who did not implement the change. Record a PR comment
+with the full head SHA, reviewer role, scope, findings, resolutions and verdict.
+Identify AI reviews and the account recording them. Never submit a self-approval.
+A new head invalidates the record, including after a base update. Review the
+updated diff, tests and integration before recording a fresh verdict.
+
+The owner accepted the [four-crate AI baseline review](https://github.com/badasync/agentkernel/issues/1#issuecomment-8239408430)
+of `28f87bf` for Mission 01 [under this policy](https://github.com/badasync/agentkernel/issues/1#issuecomment-8239624516).
+This decision covers that baseline only.
