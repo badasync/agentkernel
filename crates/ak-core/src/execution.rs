@@ -18,6 +18,8 @@ pub const EVENT_SCHEMA_VERSION: u16 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExecutionError {
+    #[error("checkpoint does not describe the current event prefix")]
+    InvalidCheckpoint,
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
@@ -103,7 +105,7 @@ pub struct Lease {
     pub expires_at: OffsetDateTime,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum TaskState {
     Queued,
     Leased(Lease),
@@ -127,6 +129,11 @@ pub enum ExecutionPayload {
         parent_run_id: Option<RunId>,
     },
     RunStarted {},
+    CheckpointSaved {
+        checkpoint_id: crate::CheckpointId,
+        last_sequence: u64,
+        snapshot_digest: [u8; 32],
+    },
     TaskQueued {
         task_id: TaskId,
         action_id: ActionId,
@@ -220,6 +227,11 @@ impl ExecutionEvent {
             .into());
         }
         match self.payload {
+            ExecutionPayload::CheckpointSaved { checkpoint_id, .. }
+                if !valid_id(checkpoint_id.as_uuid()) =>
+            {
+                return Err(ExecutionError::Identity);
+            }
             ExecutionPayload::TaskQueued { task_id, action_id }
                 if !valid_id(task_id.as_uuid()) || !valid_id(action_id.as_uuid()) =>
             {
@@ -300,6 +312,7 @@ pub struct ExecutionProjection {
     cancellation: CancellationState,
     seen: BTreeSet<EventId>,
     tasks: BTreeMap<TaskId, Task>,
+    checkpoints: BTreeSet<crate::CheckpointId>,
     last_event_id: EventId,
     max_events: usize,
 }
@@ -337,11 +350,15 @@ impl ExecutionProjection {
             cancellation: CancellationState::None,
             seen: BTreeSet::from([event.event_id]),
             tasks: BTreeMap::new(),
+            checkpoints: BTreeSet::new(),
             last_event_id: event.event_id,
             max_events,
         })
     }
 
+    pub fn tasks(&self) -> impl ExactSizeIterator<Item = &Task> {
+        self.tasks.values()
+    }
     pub fn task(&self, id: TaskId) -> Option<Task> {
         self.tasks.get(&id).copied()
     }
@@ -406,13 +423,33 @@ impl ExecutionProjection {
         // Until task settlement is implemented, no outstanding task can
         // disappear behind a terminal run or be bypassed by cancellation.
         if !self.tasks.is_empty()
-            && !matches!(event.payload, TaskQueued { .. } | TaskClaimed { .. })
+            && !matches!(
+                event.payload,
+                TaskQueued { .. } | TaskClaimed { .. } | CheckpointSaved { .. }
+            )
         {
             return Err(ExecutionError::Transition);
         }
         let next = match (self.state, event.payload) {
+            (
+                Running,
+                CheckpointSaved {
+                    checkpoint_id,
+                    last_sequence,
+                    snapshot_digest,
+                },
+            ) => {
+                if last_sequence != self.event_count() as u64
+                    || self.snapshot(checkpoint_id).digest()? != snapshot_digest
+                    || !self.checkpoints.insert(checkpoint_id)
+                {
+                    return Err(ExecutionError::InvalidCheckpoint);
+                }
+                Running
+            }
             (Running, TaskQueued { task_id, action_id })
-                if !self.tasks.contains_key(&task_id)
+                if self.tasks.len() < crate::checkpoint::MAX_RUN_STEPS
+                    && !self.tasks.contains_key(&task_id)
                     && !self.tasks.values().any(|t| t.action_id == action_id) =>
             {
                 self.tasks.insert(

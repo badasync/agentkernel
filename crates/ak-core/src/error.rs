@@ -54,6 +54,8 @@ pub enum EventError {
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error("checkpoint {0} was not found")]
+    CheckpointNotFound(crate::CheckpointId),
     #[error(transparent)]
     Execution(#[from] crate::execution::ExecutionError),
     #[error("durable task capacity exhausted")]

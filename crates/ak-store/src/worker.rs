@@ -112,6 +112,21 @@ impl StorageWorker {
         self.submit(move |db| db.task(id)).await
     }
 
+    pub async fn save_checkpoint(&self, run: RunId) -> Result<ak_core::CheckpointId, StoreError> {
+        self.submit(move |db| db.save_checkpoint(run)).await
+    }
+    pub async fn checkpoints(
+        &self,
+        run: RunId,
+    ) -> Result<Vec<(u64, ak_core::CheckpointId)>, StoreError> {
+        self.submit(move |db| db.checkpoints(run)).await
+    }
+    pub async fn checkpoint(
+        &self,
+        id: ak_core::CheckpointId,
+    ) -> Result<ak_core::checkpoint::CheckpointSnapshot, StoreError> {
+        self.submit(move |db| db.checkpoint(id)).await
+    }
     /// Drain accepted work and wait until the file lock has been released.
     pub async fn shutdown(self) -> Result<(), StoreError> {
         drop(self.commands);
