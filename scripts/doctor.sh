@@ -10,7 +10,9 @@ check_cmd() {
   local cmd="$1"
   local label="$2"
   if command -v "$cmd" >/dev/null 2>&1; then
-    printf "[OK]      %-16s %s\n" "$label" "$("$cmd" --version 2>/dev/null | head -n 1)"
+    local version=""
+    IFS= read -r version < <("$cmd" --version 2>/dev/null || true)
+    printf "[OK]      %-16s %s\n" "$label" "$version"
   else
     printf "[MISSING] %-16s not found in PATH\n" "$label"
     return 1

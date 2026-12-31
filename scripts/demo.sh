@@ -19,7 +19,7 @@ EXPORT_PATH="${TMP_DIR}/run.jsonl"
 echo "==> Building agent-kernel"
 cargo build --package ak-cli --bin agent-kernel --locked
 
-BIN="${ROOT_DIR}/target/debug/agent-kernel"
+BIN="${CARGO_TARGET_DIR:-${ROOT_DIR}/target}/debug/agent-kernel"
 
 echo "==> Recording mock demo run"
 DEMO_JSON="$("$BIN" --db "$DB_PATH" demo --json)"
