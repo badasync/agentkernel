@@ -1,11 +1,22 @@
 #![forbid(unsafe_code)]
 
-use std::{collections::BTreeMap, error::Error as StdError, path::Path};
+mod limits;
+mod worker;
 
-use ak_core::{EventEnvelope, EventError, EventId, EventStore, RunId, RunProjection, StoreError};
+pub use worker::StorageWorker;
+
+use limits::{Batch, check_page, limit};
+use std::{
+    error::Error as StdError,
+    ops::Bound::{Excluded, Unbounded},
+    path::Path,
+    sync::Mutex,
+};
+
+use ak_core::{EventEnvelope, EventError, EventStore, RunId, RunProjection, StoreError};
 use redb::{
     Builder, Database, Durability, ReadOnlyDatabase, ReadableDatabase, ReadableTable,
-    TableDefinition,
+    ReadableTableMetadata, TableDefinition,
 };
 
 const STORE_SCHEMA_VERSION: u64 = 1;
@@ -19,7 +30,14 @@ enum Storage {
     ReadOnly(ReadOnlyDatabase),
 }
 
+#[derive(Default)]
+struct Prefix {
+    projection: RunProjection,
+    bytes: usize,
+}
+
 pub struct RedbEventStore {
+    hot: Mutex<Option<Prefix>>,
     storage: Storage,
 }
 
@@ -36,6 +54,7 @@ impl RedbEventStore {
         builder.set_check_integrity_on_open(true);
         let database = builder.create(path).map_err(backend)?;
         let store = Self {
+            hot: Mutex::default(),
             storage: Storage::ReadWrite(database),
         };
         store.initialize()?;
@@ -48,6 +67,7 @@ impl RedbEventStore {
         builder.set_check_integrity_on_open(true);
         let database = builder.open_read_only(path.as_ref()).map_err(backend)?;
         let store = Self {
+            hot: Mutex::default(),
             storage: Storage::ReadOnly(database),
         };
         store.verify_all()?;
@@ -89,13 +109,73 @@ impl RedbEventStore {
             Storage::ReadOnly(database) => verify_database(database),
         }
     }
-}
 
-impl EventStore for RedbEventStore {
-    fn append(&self, expected_sequence: u64, events: &[EventEnvelope]) -> Result<(), StoreError> {
-        if events.is_empty() {
-            return Err(StoreError::EmptyAppend);
+    /// Ascending IDs and committed heads, exclusive of the supplied cursor.
+    pub fn runs_page(
+        &self,
+        after: Option<RunId>,
+        limit: usize,
+    ) -> Result<Vec<(RunId, u64)>, StoreError> {
+        check_page(limit)?;
+        let tx = self.snapshot()?;
+        let runs = tx.open_table(RUNS).map_err(backend)?;
+        let cursor = after.map(|id| id.to_string()).unwrap_or_default();
+        runs.range((Excluded(cursor.as_str()), Unbounded))
+            .map_err(backend)?
+            .take(limit)
+            .map(|row| {
+                let (k, v) = row.map_err(backend)?;
+                let id = parse_run_id(k.value())?;
+                Ok((id, parse_head(id, v.value())?))
+            })
+            .collect()
+    }
+
+    /// Events after a sequence (use zero for the first page). Each call reads
+    /// one snapshot of a verified, append-only store, not a replayable prefix.
+    pub fn events_page(
+        &self,
+        id: RunId,
+        after: u64,
+        count: usize,
+    ) -> Result<Vec<EventEnvelope>, StoreError> {
+        check_page(count)?;
+        let tx = self.snapshot()?;
+        let runs = tx.open_table(RUNS).map_err(backend)?;
+        let head = head_for(&runs, id)?.ok_or(StoreError::RunNotFound(id))?;
+        let events = tx.open_table(EVENTS).map_err(backend)?;
+        let ids = tx.open_table(EVENT_IDS).map_err(backend)?;
+        let mut page = Vec::new();
+        let mut bytes = 0;
+        for offset in 1..=head.saturating_sub(after).min(count as u64) {
+            let sequence = after + offset;
+            let key = event_key(id, sequence);
+            let row = events
+                .get(key.as_str())
+                .map_err(backend)?
+                .ok_or_else(|| StoreError::Corruption(format!("missing event {key}")))?;
+            bytes += row.value().len();
+            if bytes > limits::PAGE_BYTES {
+                if page.is_empty() {
+                    return Err(limit("event exceeds page bytes"));
+                }
+                break;
+            }
+            let event = decode(id, &key, row.value(), &ids)?;
+            event.validate()?;
+            page.push(event);
         }
+        Ok(page)
+    }
+
+    fn snapshot(&self) -> Result<redb::ReadTransaction, StoreError> {
+        match &self.storage {
+            Storage::ReadWrite(db) => db.begin_read().map_err(backend),
+            Storage::ReadOnly(db) => db.begin_read().map_err(backend),
+        }
+    }
+
+    fn commit_batch(&self, expected_sequence: u64, batch: Batch) -> Result<(), StoreError> {
         let Storage::ReadWrite(database) = &self.storage else {
             return Err(StoreError::ReadOnly);
         };
@@ -103,40 +183,29 @@ impl EventStore for RedbEventStore {
         transaction
             .set_durability(Durability::Immediate)
             .map_err(backend)?;
+        // Acquire in writer order. An aborted append drops its speculative
+        // projection, including on commit errors. Never clone the whole history.
+        let mut cache = self
+            .hot
+            .lock()
+            .map_err(|_| StoreError::Backend("storage cache poisoned".into()))?;
+        let mut prefix;
         {
             let mut event_table = transaction.open_table(EVENTS).map_err(backend)?;
             let mut event_ids = transaction.open_table(EVENT_IDS).map_err(backend)?;
             let mut runs = transaction.open_table(RUNS).map_err(backend)?;
-            let run_id = events[0].run_id;
-            let existing = read_events(&event_table, run_id)?;
-            let recorded_head = runs
-                .get(run_id.to_string().as_str())
-                .map_err(backend)?
-                .map(|value| value.value().to_owned());
-            let recorded_head = recorded_head
-                .map(|value| {
-                    value.parse::<u64>().map_err(|_| {
-                        StoreError::Corruption(format!("invalid run head for {run_id}"))
-                    })
-                })
-                .transpose()?;
-            let run_exists = recorded_head.is_some();
-            if existing.is_empty() == run_exists {
-                return Err(StoreError::Corruption(format!(
-                    "run index and event log disagree for {run_id}"
-                )));
-            }
-
-            let mut projection = if existing.is_empty() {
-                RunProjection::default()
-            } else {
-                RunProjection::from_events(existing)?
+            let run_id = batch.id;
+            let head = head_for(&runs, run_id)?;
+            prefix = match cache.take() {
+                Some(p)
+                    if p.projection.run_id == Some(run_id)
+                        && Some(p.projection.event_count) == head =>
+                {
+                    p
+                }
+                _ => scan_run(&event_table, &event_ids, run_id, head, None)?,
             };
-            if recorded_head.is_some_and(|head| head != projection.event_count) {
-                return Err(StoreError::Corruption(format!(
-                    "run head does not match the event log for {run_id}"
-                )));
-            }
+            let projection = &mut prefix.projection;
             if projection.next_sequence != expected_sequence {
                 return Err(EventError::Sequence {
                     expected: projection.next_sequence,
@@ -144,22 +213,28 @@ impl EventStore for RedbEventStore {
                 }
                 .into());
             }
-
-            for event in events {
-                let event_id_key = event.event_id.to_string();
+            if projection
+                .event_count
+                .saturating_add(batch.rows.len() as u64)
+                > limits::RUN_EVENTS
+                || prefix.bytes.saturating_add(batch.bytes) > limits::RUN_BYTES
+            {
+                return Err(limit("run size"));
+            }
+            prefix.bytes += batch.bytes;
+            let run_key = run_id.to_string();
+            for json in batch.rows {
+                let event: EventEnvelope = serde_json::from_str(&json)?;
+                let key = event_key(run_id, event.sequence);
+                let id = event.event_id;
+                projection.apply(event)?;
                 if event_ids
-                    .get(event_id_key.as_str())
+                    .insert(id.to_string().as_str(), run_key.as_str())
                     .map_err(backend)?
                     .is_some()
                 {
-                    return Err(EventError::DuplicateEvent(event.event_id).into());
+                    return Err(EventError::DuplicateEvent(id).into());
                 }
-                projection.apply(event.clone())?;
-            }
-
-            for event in events {
-                let key = event_key(event.run_id, event.sequence);
-                let json = serde_json::to_string(event)?;
                 if event_table
                     .insert(key.as_str(), json.as_str())
                     .map_err(backend)?
@@ -167,22 +242,25 @@ impl EventStore for RedbEventStore {
                 {
                     return Err(StoreError::Corruption(format!("duplicate event key {key}")));
                 }
-                let event_id_key = event.event_id.to_string();
-                let run_id_value = event.run_id.to_string();
-                if event_ids
-                    .insert(event_id_key.as_str(), run_id_value.as_str())
-                    .map_err(backend)?
-                    .is_some()
-                {
-                    return Err(EventError::DuplicateEvent(event.event_id).into());
-                }
             }
-            let run_id_value = run_id.to_string();
-            let head = (projection.next_sequence - 1).to_string();
-            runs.insert(run_id_value.as_str(), head.as_str())
-                .map_err(backend)?;
+            runs.insert(
+                run_key.as_str(),
+                projection.event_count.to_string().as_str(),
+            )
+            .map_err(backend)?;
         }
-        transaction.commit().map_err(backend)
+        transaction.commit().map_err(backend)?;
+        *cache = Some(prefix);
+        Ok(())
+    }
+}
+
+impl EventStore for RedbEventStore {
+    fn append(&self, expected_sequence: u64, events: &[EventEnvelope]) -> Result<(), StoreError> {
+        if matches!(self.storage, Storage::ReadOnly(_)) && !events.is_empty() {
+            return Err(StoreError::ReadOnly);
+        }
+        self.commit_batch(expected_sequence, Batch::encode(events)?)
     }
 
     fn read(&self, run_id: RunId) -> Result<Vec<EventEnvelope>, StoreError> {
@@ -206,38 +284,11 @@ fn read_run(
 ) -> Result<Vec<EventEnvelope>, StoreError> {
     let transaction = database.begin_read().map_err(backend)?;
     let runs = transaction.open_table(RUNS).map_err(backend)?;
-    let recorded_head = runs
-        .get(run_id.to_string().as_str())
-        .map_err(backend)?
-        .map(|value| value.value().to_owned())
-        .ok_or(StoreError::RunNotFound(run_id))?;
-    let recorded_head = recorded_head
-        .parse::<u64>()
-        .map_err(|_| StoreError::Corruption(format!("invalid run head for {run_id}")))?;
-    let events = transaction.open_table(EVENTS).map_err(backend)?;
-    let events = read_events(&events, run_id)?;
-    let event_ids = transaction.open_table(EVENT_IDS).map_err(backend)?;
-    for event in &events {
-        let indexed_run = event_ids
-            .get(event.event_id.to_string().as_str())
-            .map_err(backend)?
-            .map(|value| value.value().to_owned())
-            .ok_or_else(|| {
-                StoreError::Corruption(format!("missing event ID index for {}", event.event_id))
-            })?;
-        if indexed_run != run_id.to_string() {
-            return Err(StoreError::Corruption(format!(
-                "event ID index mismatch for {}",
-                event.event_id
-            )));
-        }
-    }
-    let projection = RunProjection::from_events(events.clone())?;
-    if projection.event_count != recorded_head {
-        return Err(StoreError::Corruption(format!(
-            "run head does not match the event log for {run_id}"
-        )));
-    }
+    let head = head_for(&runs, run_id)?.ok_or(StoreError::RunNotFound(run_id))?;
+    let table = transaction.open_table(EVENTS).map_err(backend)?;
+    let ids = transaction.open_table(EVENT_IDS).map_err(backend)?;
+    let mut events = Vec::new();
+    scan_run(&table, &ids, run_id, Some(head), Some(&mut events))?;
     Ok(events)
 }
 
@@ -263,110 +314,95 @@ fn verify_database(database: &impl ReadableDatabase) -> Result<(), StoreError> {
     validate_store_version(&version)?;
 
     let runs = transaction.open_table(RUNS).map_err(backend)?;
-    let mut run_heads = BTreeMap::new();
+    let events = transaction.open_table(EVENTS).map_err(backend)?;
+    let ids = transaction.open_table(EVENT_IDS).map_err(backend)?;
+    let mut total = 0u64;
     for row in runs.iter().map_err(backend)? {
         let (key, value) = row.map_err(backend)?;
-        let run_id = parse_run_id(key.value())?;
-        let head = value
-            .value()
-            .parse::<u64>()
-            .map_err(|_| StoreError::Corruption(format!("invalid run head for {run_id}")))?;
-        if run_heads.insert(run_id, head).is_some() {
-            return Err(StoreError::Corruption(format!(
-                "duplicate run index for {run_id}"
-            )));
-        }
-    }
-
-    let events = transaction.open_table(EVENTS).map_err(backend)?;
-    let mut events_by_run: BTreeMap<RunId, Vec<EventEnvelope>> = BTreeMap::new();
-    let mut run_by_event_id = BTreeMap::new();
-    for row in events.iter().map_err(backend)? {
-        let (key, value) = row.map_err(backend)?;
-        let event: EventEnvelope = serde_json::from_str(value.value())?;
-        let expected_key = event_key(event.run_id, event.sequence);
-        if key.value() != expected_key {
-            return Err(StoreError::Corruption(format!(
-                "event key {} does not match its envelope",
-                key.value()
-            )));
-        }
-        if run_by_event_id
-            .insert(event.event_id, event.run_id)
-            .is_some()
-        {
-            return Err(EventError::DuplicateEvent(event.event_id).into());
-        }
-        events_by_run.entry(event.run_id).or_default().push(event);
-    }
-
-    for (run_id, head) in run_heads {
-        let events = events_by_run
-            .remove(&run_id)
-            .ok_or_else(|| StoreError::Corruption(format!("run {run_id} has no event history")))?;
-        let projection = RunProjection::from_events(events)?;
-        if projection.event_count != head {
-            return Err(StoreError::Corruption(format!(
-                "run head does not match the event log for {run_id}"
-            )));
-        }
-    }
-    if let Some(run_id) = events_by_run.keys().next() {
-        return Err(StoreError::Corruption(format!(
-            "event history for {run_id} has no run index"
-        )));
-    }
-
-    let event_ids = transaction.open_table(EVENT_IDS).map_err(backend)?;
-    let mut index_count = 0_u64;
-    for row in event_ids.iter().map_err(backend)? {
-        let (key, value) = row.map_err(backend)?;
-        let event_id = parse_event_id(key.value())?;
-        let indexed_run = parse_run_id(value.value())?;
-        if run_by_event_id.get(&event_id) != Some(&indexed_run) {
-            return Err(StoreError::Corruption(format!(
-                "event ID index mismatch for {event_id}"
-            )));
-        }
-        index_count = index_count
-            .checked_add(1)
+        let id = parse_run_id(key.value())?;
+        let head = parse_head(id, value.value())?;
+        scan_run(&events, &ids, id, Some(head), None)?;
+        total = total
+            .checked_add(head)
             .ok_or(EventError::SequenceOverflow)?;
     }
-    if index_count != run_by_event_id.len() as u64 {
-        return Err(StoreError::Corruption(
-            "event ID index and event log have different sizes".to_owned(),
-        ));
+    // Every event matched a canonical ID entry. The reducer rejects duplicate
+    // IDs within a run, and an ID cannot map to two different runs. Equal
+    // cardinality therefore also rules out unreferenced events and ID rows.
+    if total != events.len().map_err(backend)? || total != ids.len().map_err(backend)? {
+        return Err(StoreError::Corruption("orphaned event or event ID".into()));
     }
     Ok(())
 }
 
-fn read_events(
+fn parse_head(id: RunId, value: &str) -> Result<u64, StoreError> {
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|head| *head != 0)
+        .ok_or_else(|| StoreError::Corruption(format!("invalid run head for {id}")))
+}
+
+fn head_for(
+    runs: &impl ReadableTable<&'static str, &'static str>,
+    id: RunId,
+) -> Result<Option<u64>, StoreError> {
+    runs.get(id.to_string().as_str())
+        .map_err(backend)?
+        .map(|row| parse_head(id, row.value()))
+        .transpose()
+}
+
+fn decode(
+    id: RunId,
+    key: &str,
+    json: &str,
+    ids: &impl ReadableTable<&'static str, &'static str>,
+) -> Result<EventEnvelope, StoreError> {
+    let event: EventEnvelope = serde_json::from_str(json)?;
+    if event.run_id != id || key != event_key(id, event.sequence) {
+        return Err(StoreError::Corruption(format!(
+            "event key mismatch for {id}"
+        )));
+    }
+    if ids
+        .get(event.event_id.to_string().as_str())
+        .map_err(backend)?
+        .is_none_or(|row| row.value() != id.to_string())
+    {
+        return Err(StoreError::Corruption(format!(
+            "event ID index mismatch for {}",
+            event.event_id
+        )));
+    }
+    Ok(event)
+}
+
+fn scan_run(
     table: &impl ReadableTable<&'static str, &'static str>,
+    ids: &impl ReadableTable<&'static str, &'static str>,
     run_id: RunId,
-) -> Result<Vec<EventEnvelope>, StoreError> {
+    head: Option<u64>,
+    mut output: Option<&mut Vec<EventEnvelope>>,
+) -> Result<Prefix, StoreError> {
     let start = format!("{run_id}:");
     let end = format!("{run_id};");
-    let mut events = Vec::new();
+    let mut prefix = Prefix::default();
     for row in table.range(start.as_str()..end.as_str()).map_err(backend)? {
         let (key, value) = row.map_err(backend)?;
-        let event: EventEnvelope = serde_json::from_str(value.value())?;
-        let expected_key = event_key(run_id, event.sequence);
-        if key.value() != expected_key {
-            return Err(StoreError::Corruption(format!(
-                "event key {} does not match envelope sequence {}",
-                key.value(),
-                event.sequence
-            )));
+        let event = decode(run_id, key.value(), value.value(), ids)?;
+        prefix.bytes = prefix.bytes.saturating_add(value.value().len());
+        if let Some(ref mut events) = output {
+            events.push(event.clone());
         }
-        if event.run_id != run_id {
-            return Err(StoreError::Corruption(format!(
-                "event key {expected_key} contains run {}",
-                event.run_id
-            )));
-        }
-        events.push(event);
+        prefix.projection.apply(event)?;
     }
-    Ok(events)
+    if prefix.projection.event_count != head.unwrap_or(0) {
+        return Err(StoreError::Corruption(format!(
+            "run head does not match the event log for {run_id}"
+        )));
+    }
+    Ok(prefix)
 }
 
 fn parse_run_id(value: &str) -> Result<RunId, StoreError> {
@@ -379,18 +415,6 @@ fn parse_run_id(value: &str) -> Result<RunId, StoreError> {
         )));
     }
     Ok(run_id)
-}
-
-fn parse_event_id(value: &str) -> Result<EventId, StoreError> {
-    let event_id: EventId = value
-        .parse()
-        .map_err(|error| StoreError::Corruption(format!("invalid event ID in index: {error}")))?;
-    if event_id.to_string() != value {
-        return Err(StoreError::Corruption(format!(
-            "non-canonical event ID in index: {value}"
-        )));
-    }
-    Ok(event_id)
 }
 
 fn validate_store_version(version: &str) -> Result<(), StoreError> {
