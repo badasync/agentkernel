@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a defect in Agent Kernel (flight recorder, store, runtime, replay, or CLI).
+title: "bug: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! **Do not paste secrets, API keys, personal paths, or unredacted event logs.** For security vulnerabilities, see `SECURITY.md`.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Concise description of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Exact commands or Rust test snippet to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. actual behavior
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "Commit SHA, OS, rustc version"
+    validations:
+      required: true
