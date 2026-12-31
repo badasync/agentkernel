@@ -79,8 +79,6 @@ enum Command {
 enum CliError {
     #[error(transparent)]
     Runtime(#[from] RuntimeError),
-    #[error("invalid run ID: {0}")]
-    InvalidRunId(#[from] uuid::Error),
     #[error("output failed: {0}")]
     Io(#[from] io::Error),
     #[error("JSON output failed: {0}")]
@@ -248,6 +246,10 @@ fn export_file(path: &Path, contents: &[u8]) -> Result<(), CliError> {
     temporary.write_all(contents)?;
     temporary.as_file().sync_all()?;
     temporary.persist_noclobber(path)?;
+    #[cfg(unix)]
+    {
+        std::fs::File::open(parent)?.sync_all()?;
+    }
     Ok(())
 }
 
@@ -265,17 +267,23 @@ fn write_output(mut writer: impl Write, output: impl AsRef<str>) -> Result<(), i
 }
 
 fn default_database_path() -> PathBuf {
-    if let Some(directory) = std::env::var_os("AGENT_KERNEL_DATA_DIR") {
+    if let Some(directory) = std::env::var_os("AGENT_KERNEL_DATA_DIR")
+        && !directory.is_empty()
+    {
         return PathBuf::from(directory).join("events.redb");
     }
     #[cfg(windows)]
-    if let Some(directory) = std::env::var_os("LOCALAPPDATA") {
+    if let Some(directory) = std::env::var_os("LOCALAPPDATA")
+        && !directory.is_empty()
+    {
         return PathBuf::from(directory)
             .join("Agent Kernel")
             .join("events.redb");
     }
     #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = std::env::var_os("HOME")
+        && !home.is_empty()
+    {
         return PathBuf::from(home)
             .join("Library/Application Support/Agent Kernel")
             .join("events.redb");
@@ -288,7 +296,9 @@ fn default_database_path() -> PathBuf {
                 return directory.join("agent-kernel/events.redb");
             }
         }
-        if let Some(home) = std::env::var_os("HOME") {
+        if let Some(home) = std::env::var_os("HOME")
+            && !home.is_empty()
+        {
             return PathBuf::from(home).join(".local/share/agent-kernel/events.redb");
         }
     }

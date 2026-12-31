@@ -78,6 +78,8 @@ pub struct RunProjection {
     #[serde(skip)]
     seen_event_ids: BTreeSet<EventId>,
     #[serde(skip)]
+    last_event_id: Option<EventId>,
+    #[serde(skip)]
     pending_model: Option<EventId>,
     #[serde(skip)]
     pending_tool: Option<PendingTool>,
@@ -107,6 +109,7 @@ impl Default for RunProjection {
             tool_calls: Vec::new(),
             checkpoints: Vec::new(),
             seen_event_ids: BTreeSet::new(),
+            last_event_id: None,
             pending_model: None,
             pending_tool: None,
         }
@@ -176,7 +179,7 @@ impl RunProjection {
                 {
                     return Err(EventError::InvalidCausation {
                         event_type: event.event_type,
-                        expected: self.seen_event_ids.last().copied(),
+                        expected: self.last_event_id,
                         actual: event.causation_id,
                     });
                 }
@@ -194,6 +197,7 @@ impl RunProjection {
             .ok_or(EventError::SequenceOverflow)?;
         self.apply_payload(&event);
         self.seen_event_ids.insert(event.event_id);
+        self.last_event_id = Some(event.event_id);
         self.next_sequence = next_sequence;
         self.event_count = event_count;
         Ok(())
@@ -218,6 +222,20 @@ impl RunProjection {
             }
             EventType::ModelResponded => {
                 self.expect_causation(event_type, self.pending_model, event.causation_id)?;
+                let exchange = self
+                    .model_exchanges
+                    .last()
+                    .filter(|exchange| Some(exchange.request_event_id) == self.pending_model)
+                    .ok_or(EventError::MissingModelExchange)?;
+                let EventPayload::ModelResponded {
+                    provider, model, ..
+                } = &event.payload
+                else {
+                    return Err(EventError::ModelMismatch);
+                };
+                if provider != &exchange.provider || model != &exchange.model {
+                    return Err(EventError::ModelMismatch);
+                }
             }
             EventType::ToolStarted => {
                 let pending = self.pending_tool.filter(|tool| tool.started.is_none());

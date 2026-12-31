@@ -347,6 +347,47 @@ fn projection_timestamps_are_rfc3339_strings() {
     assert_eq!(value["ended_at"], "1970-01-01T00:00:00Z");
 }
 
+#[test]
+fn model_responded_must_match_requested_provider_and_model() {
+    let mut events = successful_run();
+    events[2] = with_payload(
+        &events[2],
+        EventPayload::ModelResponded {
+            provider: "other".to_owned(),
+            model: "mock-v1".to_owned(),
+            response: "response".to_owned(),
+        },
+    );
+    assert_eq!(
+        RunProjection::from_events(events),
+        Err(EventError::ModelMismatch)
+    );
+}
+
+#[test]
+fn invalid_causation_reports_previous_sequence_event_id() {
+    let mut events = successful_run();
+    let expected_prev = events[2].event_id;
+    events[3].causation_id = Some(EventId::new());
+    match RunProjection::from_events(events) {
+        Err(EventError::InvalidCausation { expected, .. }) => {
+            assert_eq!(expected, Some(expected_prev));
+        }
+        other => panic!("expected InvalidCausation, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_fields_in_stored_envelopes_are_rejected() {
+    let mut value = serde_json::to_value(successful_run().remove(0)).unwrap();
+    value["extra_field"] = json!("injected");
+    assert!(serde_json::from_value::<EventEnvelope>(value).is_err());
+
+    let mut value = serde_json::to_value(successful_run().remove(0)).unwrap();
+    value["payload"]["extra_payload_field"] = json!(true);
+    assert!(serde_json::from_value::<EventEnvelope>(value).is_err());
+}
+
 proptest! {
     #[test]
     fn sequence_gaps_are_rejected(gap in 3_u64..1_000) {
