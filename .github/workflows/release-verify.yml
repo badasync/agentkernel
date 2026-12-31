@@ -52,7 +52,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, extension: "" }
-          - { os: macos-14, target: x86_64-apple-darwin, extension: "" }
+          - { os: macos-15, target: x86_64-apple-darwin, extension: "" }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, extension: ".exe" }
     env:
       TARGET: ${{ matrix.target }}
@@ -91,7 +91,7 @@ jobs:
             $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
             "${digest}  $($_.Name)"
           })
-          [IO.File]::WriteAllLines((Join-Path $PWD "checksums/$($env:TARGET).sha256"), [string[]]$lines, [Text.UTF8Encoding]::new($false))
+          [IO.File]::WriteAllText((Join-Path $PWD "checksums/$($env:TARGET).sha256"), ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
       - name: Upload intermediate release input
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
