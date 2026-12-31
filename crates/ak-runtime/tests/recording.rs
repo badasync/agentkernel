@@ -167,3 +167,55 @@ fn store_errors_remain_typed() {
         RuntimeError::Store(StoreError::RunNotFound(_))
     ));
 }
+
+#[test]
+fn redaction_preserves_schema_tags_merges_overlaps_and_keeps_object_on_collision() {
+    let redactor = SecretRedactor::new(vec![
+        "kind".to_owned(),
+        "Run".to_owned(),
+        "tool".to_owned(),
+        "prefix_mid".to_owned(),
+        "mid_secret_suffix".to_owned(),
+    ])
+    .unwrap();
+    let payload = EventPayload::RunStarted {
+        objective: "kind Run tool prefix_mid_secret_suffix".to_owned(),
+    };
+    let redacted = redactor.redact_payload(&payload).unwrap();
+    assert_eq!(
+        redacted,
+        EventPayload::RunStarted {
+            objective: "[REDACTED] [REDACTED] [REDACTED] [REDACTED]".to_owned(),
+        }
+    );
+
+    let collision_redactor = SecretRedactor::new(vec!["secret".to_owned()]).unwrap();
+    let mut obj = json!({"secret": 1, "[REDACTED]": 2});
+    let before = obj.clone();
+    assert!(matches!(
+        collision_redactor.redact_value(&mut obj),
+        Err(RuntimeError::RedactionCollision(_))
+    ));
+    assert_eq!(obj, before);
+}
+
+#[tokio::test]
+async fn mid_run_redaction_collision_leaves_no_partial_run() {
+    let directory = TempDir::new().unwrap();
+    let store = RedbEventStore::open(directory.path().join("events.redb")).unwrap();
+    let script = MockRun {
+        objective: "atomic mock".to_owned(),
+        prompt: "ok".to_owned(),
+        model_response: "ok".to_owned(),
+        tool_input: json!({"ok": true}),
+        tool_output: json!({"secret": 1, "[REDACTED]": 2}),
+        outcome: "done".to_owned(),
+        secrets: vec!["secret".to_owned()],
+    };
+    let recorder = FlightRecorder::new(store);
+    assert!(matches!(
+        recorder.record_mock(script).await,
+        Err(RuntimeError::RedactionCollision(_))
+    ));
+    assert!(recorder.list().unwrap().is_empty());
+}

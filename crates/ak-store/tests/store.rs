@@ -357,3 +357,23 @@ fn noncanonical_uuid_index_encodings_are_rejected() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn newly_created_store_has_private_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = TempDir::new().unwrap();
+    let dir_path = directory.path().join("private");
+    let db_path = dir_path.join("events.redb");
+    drop(RedbEventStore::open(&db_path).unwrap());
+
+    assert_eq!(
+        std::fs::metadata(&dir_path).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(&db_path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

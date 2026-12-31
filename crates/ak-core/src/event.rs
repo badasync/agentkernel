@@ -31,7 +31,7 @@ impl fmt::Display for EventType {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "kind")]
+#[serde(tag = "kind", deny_unknown_fields)]
 pub enum EventPayload {
     RunStarted {
         objective: String,
@@ -97,6 +97,7 @@ impl EventPayload {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct EventEnvelope {
     pub schema_version: u16,
     pub event_id: EventId,

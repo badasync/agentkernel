@@ -107,109 +107,47 @@ impl<S: EventStore> FlightRecorder<S> {
         let mut projection = RunProjection::default();
         let mut previous = None;
 
-        let started = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::RunStarted {
+        let checkpoint_id = uuid::Uuid::new_v4().to_string();
+        let payloads = [
+            redactor.redact_payload(&EventPayload::RunStarted {
                 objective: script.objective,
-            },
-            &redactor,
-        )?;
-        previous = Some(started);
-
-        let requested = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::ModelRequested {
+            })?,
+            redactor.redact_payload(&EventPayload::ModelRequested {
                 provider: "mock".to_owned(),
                 model: "mock-deterministic-v1".to_owned(),
                 prompt: script.prompt,
-            },
-            &redactor,
-        )?;
-        previous = Some(requested);
-
-        let responded = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::ModelResponded {
+            })?,
+            redactor.redact_payload(&EventPayload::ModelResponded {
                 provider: "mock".to_owned(),
                 model: "mock-deterministic-v1".to_owned(),
                 response: script.model_response,
-            },
-            &redactor,
-        )?;
-        previous = Some(responded);
-
-        let proposed = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::ToolProposed {
+            })?,
+            redactor.redact_payload(&EventPayload::ToolProposed {
                 tool: "mock.echo".to_owned(),
                 input: script.tool_input.clone(),
-            },
-            &redactor,
-        )?;
-        previous = Some(proposed);
-
-        let tool_started = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::ToolStarted {
+            })?,
+            redactor.redact_payload(&EventPayload::ToolStarted {
                 tool: "mock.echo".to_owned(),
                 input: script.tool_input,
-            },
-            &redactor,
-        )?;
-        previous = Some(tool_started);
-
-        let completed = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::ToolCompleted {
+            })?,
+            redactor.redact_payload(&EventPayload::ToolCompleted {
                 tool: "mock.echo".to_owned(),
                 output: script.tool_output,
-            },
-            &redactor,
-        )?;
-        previous = Some(completed);
-
-        let last_sequence = projection.next_sequence - 1;
-        let checkpoint = self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::CheckpointSaved {
-                checkpoint_id: uuid::Uuid::new_v4().to_string(),
-                last_sequence,
-            },
-            &redactor,
-        )?;
-        previous = Some(checkpoint);
-
-        self.append(
-            run_id,
-            correlation_id,
-            &mut projection,
-            previous,
-            EventPayload::RunCompleted {
+            })?,
+            redactor.redact_payload(&EventPayload::CheckpointSaved {
+                checkpoint_id,
+                last_sequence: 6,
+            })?,
+            redactor.redact_payload(&EventPayload::RunCompleted {
                 outcome: script.outcome,
-            },
-            &redactor,
-        )?;
+            })?,
+        ];
+
+        for payload in payloads {
+            let id =
+                self.append_redacted(run_id, correlation_id, &mut projection, previous, payload)?;
+            previous = Some(id);
+        }
         info!(%run_id, "recorded mock run");
         Ok(projection)
     }
@@ -259,16 +197,14 @@ impl<S: EventStore> FlightRecorder<S> {
         Ok(output)
     }
 
-    fn append(
+    fn append_redacted(
         &self,
         run_id: RunId,
         correlation_id: CorrelationId,
         projection: &mut RunProjection,
         causation_id: Option<EventId>,
         payload: EventPayload,
-        redactor: &SecretRedactor,
     ) -> Result<EventId, RuntimeError> {
-        let payload = redactor.redact_payload(&payload)?;
         let event = EventEnvelope::new(
             run_id,
             projection.next_sequence,
@@ -290,12 +226,11 @@ pub fn replay_events(
     events: &[EventEnvelope],
 ) -> Result<RunProjection, RuntimeError> {
     let projection = RunProjection::from_events(events.to_vec())?;
-    if projection.run_id != Some(run_id) {
+    let actual_run_id = projection.run_id.ok_or(EventError::EmptyLog)?;
+    if actual_run_id != run_id {
         return Err(EventError::RunMismatch {
             expected: run_id,
-            actual: projection
-                .run_id
-                .expect("a non-empty projection has a run ID"),
+            actual: actual_run_id,
         }
         .into());
     }

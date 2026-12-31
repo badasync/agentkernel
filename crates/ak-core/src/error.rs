@@ -42,6 +42,8 @@ pub enum EventError {
     PendingOperation { event_type: EventType },
     #[error("{event_type} tool or input does not match its proposal")]
     ToolMismatch { event_type: EventType },
+    #[error("ModelResponded provider or model does not match its request")]
+    ModelMismatch,
     #[error("checkpoint refers to invalid sequence {0}")]
     InvalidCheckpoint(u64),
     #[error("recorded model exchange is missing")]

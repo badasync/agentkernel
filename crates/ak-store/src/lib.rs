@@ -31,13 +31,10 @@ impl RedbEventStore {
         {
             create_private_directories(parent)?;
         }
-        let existed = path.exists();
+        drop(open_or_create_private_file(path)?);
         let mut builder = Builder::new();
         builder.set_check_integrity_on_open(true);
         let database = builder.create(path).map_err(backend)?;
-        if !existed {
-            set_private_file_permissions(path)?;
-        }
         let store = Self {
             storage: Storage::ReadWrite(database),
         };
@@ -124,7 +121,7 @@ impl EventStore for RedbEventStore {
                 })
                 .transpose()?;
             let run_exists = recorded_head.is_some();
-            if existing.is_empty() == run_exists && (run_exists || !existing.is_empty()) {
+            if existing.is_empty() == run_exists {
                 return Err(StoreError::Corruption(format!(
                     "run index and event log disagree for {run_id}"
                 )));
@@ -435,14 +432,23 @@ fn create_private_directories(path: &Path) -> Result<(), StoreError> {
 }
 
 #[cfg(unix)]
-fn set_private_file_permissions(path: &Path) -> Result<(), StoreError> {
-    use std::os::unix::fs::PermissionsExt;
+fn open_or_create_private_file(path: &Path) -> Result<Option<std::fs::File>, StoreError> {
+    use std::os::unix::fs::OpenOptionsExt;
 
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(())
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+        Err(error) => Err(StoreError::Io(error)),
+    }
 }
 
 #[cfg(not(unix))]
-fn set_private_file_permissions(_path: &Path) -> Result<(), StoreError> {
-    Ok(())
+fn open_or_create_private_file(_path: &Path) -> Result<Option<std::fs::File>, StoreError> {
+    Ok(None)
 }
