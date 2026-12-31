@@ -2,13 +2,18 @@
 
 mod error;
 mod event;
+pub mod execution;
 mod id;
 mod state;
 mod store;
 
 pub use error::{EventError, StoreError};
 pub use event::{EVENT_SCHEMA_VERSION, EventEnvelope, EventPayload, EventType};
-pub use id::{CorrelationId, EventId, RunId};
+pub use execution::VersionedEvent;
+pub use id::{
+    ActionId, AttemptId, CheckpointId, CorrelationId, EventId, IdempotencyKey, LeaseToken, RunId,
+    TaskId, WorkerId, WorkflowId,
+};
 pub use state::{ModelExchange, ModelResponse, RunProjection, RunState, ToolCall, ToolCallState};
 pub use store::EventStore;
 
