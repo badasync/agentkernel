@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod checkpoint;
 mod limits;
 mod queue;
 pub use queue::TASK_CAPACITY;

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod checkpoint;
 mod error;
 mod event;
 pub mod execution;

@@ -23,6 +23,7 @@ const MAX_ROW_BYTES: usize = 1024;
 
 #[derive(Default)]
 pub(crate) struct Queue {
+    pub(super) checkpoints: BTreeMap<ak_core::CheckpointId, (RunId, u64, [u8; 32])>,
     runs: BTreeMap<RunId, ExecutionProjection>,
     events: BTreeSet<EventId>,
     owners: BTreeMap<TaskId, RunId>,
@@ -51,6 +52,7 @@ impl Queue {
         let head = meta.get(HEAD).map_err(backend)?;
         let journal = match (version.value(), tx.open_table(JOURNAL)) {
             ("1", Err(TableError::TableDoesNotExist(_))) if head.is_none() => {
+                super::checkpoint::verify(tx, &BTreeMap::new())?;
                 return Ok(Self::default());
             }
             ("2", Ok(table)) => table,
@@ -86,6 +88,7 @@ impl Queue {
         {
             return Err(damaged());
         }
+        super::checkpoint::verify(tx, &queue.checkpoints)?;
         Ok(queue)
     }
 
@@ -125,6 +128,22 @@ impl Queue {
         run.apply(event)?;
         match event.payload {
             Payload::RunStarted {} => {}
+            Payload::CheckpointSaved {
+                checkpoint_id,
+                last_sequence,
+                snapshot_digest,
+            } => {
+                if self.checkpoints.len() >= 256 {
+                    return Err(limit("checkpoint count"));
+                }
+                if self
+                    .checkpoints
+                    .insert(checkpoint_id, (id, last_sequence, snapshot_digest))
+                    .is_some()
+                {
+                    return Err(damaged());
+                }
+            }
             Payload::TaskQueued { task_id, .. } => {
                 if self.owners.len() >= TASK_CAPACITY {
                     return Err(StoreError::QueueFull);
@@ -194,7 +213,9 @@ impl Queue {
 }
 
 impl RedbEventStore {
-    fn queue_lock(&self) -> Result<std::sync::MutexGuard<'_, Option<Queue>>, StoreError> {
+    pub(super) fn queue_lock(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, Option<Queue>>, StoreError> {
         let mut guard = self
             .queue
             .lock()

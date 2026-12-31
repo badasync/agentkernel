@@ -299,3 +299,35 @@ fn task_reducer_rejects_skipped_and_repeated_claims_without_mutation() {
         assert_eq!(run, before);
     }
 }
+
+#[test]
+fn checkpoint_marker_requires_the_actual_prefix_even_with_valid_envelope_digest() {
+    let log = history(&[RunStarted {}]);
+    let mut run = ExecutionProjection::start(&log[0], 20).unwrap();
+    run.apply(&log[1]).unwrap();
+    let checkpoint_id = ak_core::CheckpointId::new();
+    let marker = |prefix: &ExecutionProjection, last_sequence, snapshot_digest| {
+        ExecutionEvent::new(
+            EventId::new(),
+            prefix.run_id(),
+            prefix.event_count() as u64 + 1,
+            OffsetDateTime::UNIX_EPOCH,
+            Some(prefix.last_event_id()),
+            CheckpointSaved {
+                checkpoint_id,
+                last_sequence,
+                snapshot_digest,
+            },
+        )
+        .unwrap()
+    };
+    let before = run.clone();
+    let digest = run.snapshot(checkpoint_id).digest().unwrap();
+    for bad in [marker(&run, 3, digest), marker(&run, 2, [0; 32])] {
+        assert!(run.apply(&bad).is_err());
+        assert_eq!(run, before);
+    }
+    run.apply(&marker(&run, 2, digest)).unwrap();
+    let repeated = marker(&run, 3, run.snapshot(checkpoint_id).digest().unwrap());
+    assert!(run.apply(&repeated).is_err());
+}
