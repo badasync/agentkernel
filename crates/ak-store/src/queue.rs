@@ -1,0 +1,328 @@
+//! The ordered v2 journal is the durable queue. All in-memory indexes are
+//! rebuilt by the same reducer used at commit. No polling thread owns state.
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use ak_core::{
+    ActionId, EventId, LeaseToken, RunId, StoreError, TaskId, WorkerId, WorkflowId,
+    execution::{
+        ExecutionEvent, ExecutionPayload as Payload, ExecutionProjection, Lease, Task, TaskState,
+    },
+};
+use redb::{
+    Durability, ReadTransaction, ReadableTable, TableDefinition, TableError, WriteTransaction,
+};
+use time::{Duration, OffsetDateTime};
+
+use super::{EVENT_IDS, METADATA, RUNS, RedbEventStore, Storage, backend, limit};
+
+pub const TASK_CAPACITY: usize = 256;
+const JOURNAL: TableDefinition<u64, &str> = TableDefinition::new("execution_events");
+const HEAD: &str = "execution_head";
+const MAX_ROWS: usize = 65_536;
+const MAX_ROW_BYTES: usize = 1024;
+
+#[derive(Default)]
+pub(crate) struct Queue {
+    runs: BTreeMap<RunId, ExecutionProjection>,
+    events: BTreeSet<EventId>,
+    owners: BTreeMap<TaskId, RunId>,
+    ready: VecDeque<TaskId>,
+}
+
+fn damaged() -> StoreError {
+    StoreError::Corruption("inconsistent execution journal".into())
+}
+
+impl Queue {
+    pub(crate) fn run(&self, id: RunId) -> Option<&ExecutionProjection> {
+        self.runs.get(&id)
+    }
+
+    fn task(&self, id: TaskId) -> Option<Task> {
+        self.run(*self.owners.get(&id)?)?.task(id)
+    }
+
+    fn load(tx: &ReadTransaction) -> Result<Self, StoreError> {
+        let meta = tx.open_table(METADATA).map_err(backend)?;
+        let version = meta
+            .get("store_schema_version")
+            .map_err(backend)?
+            .ok_or_else(damaged)?;
+        let head = meta.get(HEAD).map_err(backend)?;
+        let journal = match (version.value(), tx.open_table(JOURNAL)) {
+            ("1", Err(TableError::TableDoesNotExist(_))) if head.is_none() => {
+                return Ok(Self::default());
+            }
+            ("2", Ok(table)) => table,
+            _ => return Err(damaged()),
+        };
+        let ids = tx.open_table(EVENT_IDS).map_err(backend)?;
+        let runs = tx.open_table(RUNS).map_err(backend)?;
+        let mut queue = Self::default();
+        for row in journal.iter().map_err(backend)? {
+            let (ordinal, data) = row.map_err(backend)?;
+            if ordinal.value() != queue.events.len() as u64 + 1
+                || data.value().len() > MAX_ROW_BYTES
+            {
+                return Err(damaged());
+            }
+            let event: ExecutionEvent = serde_json::from_str(data.value())?;
+            if runs
+                .get(event.run_id.to_string().as_str())
+                .map_err(backend)?
+                .is_some()
+                || ids
+                    .get(event.event_id.to_string().as_str())
+                    .map_err(backend)?
+                    .is_some()
+            {
+                return Err(damaged());
+            }
+            queue.apply(&event)?;
+        }
+        if queue.events.is_empty()
+            || head.ok_or_else(damaged)?.value() != queue.events.len().to_string()
+            || queue.runs.values().any(|run| run.event_count() < 3)
+        {
+            return Err(damaged());
+        }
+        Ok(queue)
+    }
+
+    // Only called on a private candidate. Discard it on any failed check.
+    fn apply(&mut self, event: &ExecutionEvent) -> Result<(), StoreError> {
+        if self.events.len() >= MAX_ROWS {
+            return Err(limit("execution journal"));
+        }
+        if !self.events.insert(event.event_id) {
+            return Err(StoreError::IdentityConflict);
+        }
+        let id = event.run_id;
+        if let Payload::RunCreated {
+            workflow_id,
+            parent_run_id,
+            ..
+        } = event.payload
+        {
+            if self.runs.len() >= TASK_CAPACITY {
+                return Err(StoreError::QueueFull);
+            }
+            // Root dispatch only. A continuation needs explicit supersession.
+            if parent_run_id.is_some()
+                || self.runs.contains_key(&id)
+                || self
+                    .runs
+                    .values()
+                    .any(|run| run.workflow_id() == workflow_id)
+            {
+                return Err(StoreError::IdentityConflict);
+            }
+            self.runs
+                .insert(id, ExecutionProjection::start(event, MAX_ROWS)?);
+            return Ok(());
+        }
+        let run = self.runs.get_mut(&id).ok_or_else(damaged)?;
+        run.apply(event)?;
+        match event.payload {
+            Payload::RunStarted {} => {}
+            Payload::TaskQueued { task_id, .. } => {
+                if self.owners.len() >= TASK_CAPACITY {
+                    return Err(StoreError::QueueFull);
+                }
+                if self.owners.insert(task_id, id).is_some() {
+                    return Err(StoreError::IdentityConflict);
+                }
+                self.ready.push_back(task_id);
+            }
+            Payload::TaskClaimed { task_id, .. } => {
+                if self.ready.pop_front() != Some(task_id) {
+                    return Err(damaged());
+                }
+            }
+            _ => return Err(damaged()),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn append(
+        &mut self,
+        tx: &WriteTransaction,
+        id: RunId,
+        now: OffsetDateTime,
+        payload: Payload,
+    ) -> Result<(), StoreError> {
+        let run = self.run(id);
+        let sequence = run.map_or(1, |r| r.event_count() as u64 + 1);
+        let event = ExecutionEvent::new(
+            EventId::new(),
+            id,
+            sequence,
+            now,
+            run.map(ExecutionProjection::last_event_id),
+            payload,
+        )?;
+        if tx
+            .open_table(EVENT_IDS)
+            .map_err(backend)?
+            .get(event.event_id.to_string().as_str())
+            .map_err(backend)?
+            .is_some()
+        {
+            return Err(StoreError::IdentityConflict);
+        }
+        let data = serde_json::to_string(&event)?;
+        if data.len() > MAX_ROW_BYTES {
+            return Err(limit("execution event bytes"));
+        }
+        self.apply(&event)?;
+        let ordinal = self.events.len() as u64;
+        if tx
+            .open_table(JOURNAL)
+            .map_err(backend)?
+            .insert(ordinal, data.as_str())
+            .map_err(backend)?
+            .is_some()
+        {
+            return Err(damaged());
+        }
+        let mut meta = tx.open_table(METADATA).map_err(backend)?;
+        meta.insert("store_schema_version", "2").map_err(backend)?;
+        meta.insert(HEAD, ordinal.to_string().as_str())
+            .map_err(backend)?;
+        Ok(())
+    }
+}
+
+impl RedbEventStore {
+    fn queue_lock(&self) -> Result<std::sync::MutexGuard<'_, Option<Queue>>, StoreError> {
+        let mut guard = self
+            .queue
+            .lock()
+            .map_err(|_| StoreError::Backend("execution cache poisoned".into()))?;
+        if guard.is_none() {
+            *guard = Some(Queue::load(&self.snapshot()?)?);
+        }
+        Ok(guard)
+    }
+
+    pub(super) fn verify_queue(&self) -> Result<(), StoreError> {
+        drop(self.queue_lock()?);
+        Ok(())
+    }
+
+    // Caller holds the redb writer, so another schema cannot race this check.
+    pub(super) fn exclude_execution_ids(
+        &self,
+        id: RunId,
+        event: EventId,
+    ) -> Result<(), StoreError> {
+        let guard = self.queue_lock()?;
+        let queue = guard.as_ref().ok_or_else(damaged)?;
+        if queue.run(id).is_some() || queue.events.contains(&event) {
+            return Err(StoreError::IdentityConflict);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn execution_update<T>(
+        &self,
+        operation: impl FnOnce(&WriteTransaction, &mut Queue) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let Storage::ReadWrite(db) = &self.storage else {
+            return Err(StoreError::ReadOnly);
+        };
+        let mut tx = db.begin_write().map_err(backend)?;
+        tx.set_durability(Durability::Immediate).map_err(backend)?;
+        let mut cache = self.queue_lock()?;
+        let mut queue = cache.take().ok_or_else(damaged)?;
+        let result = operation(&tx, &mut queue)?;
+        tx.commit().map_err(backend)?;
+        *cache = Some(queue);
+        Ok(result)
+    }
+
+    /// A new run starts a root workflow. Repeating the identical task identity
+    /// returns its current state, even if its first response was lost.
+    pub fn submit_task(
+        &self,
+        workflow_id: WorkflowId,
+        run_id: RunId,
+        task_id: TaskId,
+        action_id: ActionId,
+    ) -> Result<Task, StoreError> {
+        self.execution_update(|tx, queue| {
+            if let Some(task) = queue.task(task_id) {
+                if (task.workflow_id, task.run_id, task.action_id)
+                    == (workflow_id, run_id, action_id)
+                {
+                    return Ok(task);
+                }
+                return Err(StoreError::IdentityConflict);
+            }
+            if queue.owners.len() >= TASK_CAPACITY {
+                return Err(StoreError::QueueFull);
+            }
+            let now = OffsetDateTime::now_utc();
+            if let Some(run) = queue.run(run_id) {
+                if run.workflow_id() != workflow_id {
+                    return Err(StoreError::IdentityConflict);
+                }
+            } else {
+                if tx
+                    .open_table(RUNS)
+                    .map_err(backend)?
+                    .get(run_id.to_string().as_str())
+                    .map_err(backend)?
+                    .is_some()
+                {
+                    return Err(StoreError::IdentityConflict);
+                }
+                queue.append(
+                    tx,
+                    run_id,
+                    now,
+                    Payload::RunCreated {
+                        workflow_id,
+                        root_run_id: run_id,
+                        parent_run_id: None,
+                    },
+                )?;
+                queue.append(tx, run_id, now, Payload::RunStarted {})?;
+            }
+            queue.append(tx, run_id, now, Payload::TaskQueued { task_id, action_id })?;
+            queue.task(task_id).ok_or_else(damaged)
+        })
+    }
+
+    /// Remove the oldest ready entry only when its first lease commits.
+    /// Lease expiry alone never requeues work.
+    pub fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {
+        self.execution_update(|tx, queue| {
+            let Some(&task_id) = queue.ready.front() else {
+                return Ok(None);
+            };
+            let task = queue.task(task_id).ok_or_else(damaged)?;
+            if task.state != TaskState::Queued {
+                return Err(damaged());
+            }
+            let now = OffsetDateTime::now_utc();
+            let lease = Lease {
+                worker_id,
+                lease_token: LeaseToken::new(),
+                fencing_token: 1,
+                expires_at: now.checked_add(Duration::seconds(30)).ok_or_else(damaged)?,
+            };
+            queue.append(
+                tx,
+                task.run_id,
+                now,
+                Payload::TaskClaimed { task_id, lease },
+            )?;
+            Ok(Some(queue.task(task_id).ok_or_else(damaged)?))
+        })
+    }
+
+    pub fn task(&self, id: TaskId) -> Result<Option<Task>, StoreError> {
+        Ok(self.queue_lock()?.as_ref().ok_or_else(damaged)?.task(id))
+    }
+}
