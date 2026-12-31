@@ -2,7 +2,7 @@ use ak_core::{
     CorrelationId, EventEnvelope, EventError, EventId, EventPayload, EventStore, RunId, StoreError,
 };
 use ak_store::RedbEventStore;
-use redb::{Database, ReadableTable, TableDefinition};
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use tempfile::TempDir;
 use time::OffsetDateTime;
 
@@ -206,7 +206,7 @@ fn unknown_database_schema_is_rejected() {
         RedbEventStore::open(&path),
         Err(StoreError::UnsupportedStoreSchema {
             found: 99,
-            supported: 1
+            supported: 2
         })
     ));
 }
@@ -552,4 +552,44 @@ async fn worker_pages_use_exclusive_cursors_and_release_the_lock() {
         RedbEventStore::open(path).unwrap().list_run_ids().unwrap(),
         ids
     );
+}
+
+#[test]
+fn v1_and_v2_preserve_distinct_run_and_event_identities() {
+    use ak_core::{ActionId, TaskId, WorkflowId};
+    let dir = TempDir::new().unwrap();
+    let path = database_path(&dir);
+    let db = RedbEventStore::open(&path).unwrap();
+    let legacy = started(RunId::new());
+    db.append(1, std::slice::from_ref(&legacy)).unwrap();
+    let submit = |run| db.submit_task(WorkflowId::new(), run, TaskId::new(), ActionId::new());
+    assert!(submit(legacy.run_id).is_err());
+    let task = submit(RunId::new()).unwrap();
+    assert!(db.append(1, &[started(task.run_id)]).is_err());
+    drop(db);
+    let mut duplicate = started(RunId::new());
+    {
+        let raw = Database::create(&path).unwrap();
+        let tx = raw.begin_read().unwrap();
+        let journal = tx
+            .open_table(TableDefinition::<u64, &str>::new("execution_events"))
+            .unwrap();
+        let row = journal.get(1).unwrap().unwrap();
+        let event: ak_core::execution::ExecutionEvent = serde_json::from_str(row.value()).unwrap();
+        duplicate.event_id = event.event_id;
+    }
+    {
+        let db = RedbEventStore::open(&path).unwrap();
+        assert!(matches!(
+            db.append(1, &[duplicate]),
+            Err(StoreError::IdentityConflict)
+        ));
+    }
+    let db = RedbEventStore::open_read_only(&path).unwrap();
+    assert_eq!(db.read(legacy.run_id).unwrap(), [legacy]);
+    assert_eq!(db.task(task.task_id).unwrap(), Some(task));
+    assert!(matches!(
+        db.claim_task(ak_core::WorkerId::new()),
+        Err(StoreError::ReadOnly)
+    ));
 }

@@ -1,6 +1,8 @@
 use std::{path::PathBuf, thread};
 
-use ak_core::{EventEnvelope, RunId, StoreError};
+use ak_core::{
+    ActionId, EventEnvelope, RunId, StoreError, TaskId, WorkerId, WorkflowId, execution::Task,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{RedbEventStore, limits::Batch};
@@ -89,6 +91,25 @@ impl StorageWorker {
     ) -> Result<Vec<EventEnvelope>, StoreError> {
         self.submit(move |db| db.events_page(id, after, count))
             .await
+    }
+
+    pub async fn submit_task(
+        &self,
+        workflow_id: WorkflowId,
+        run_id: RunId,
+        task_id: TaskId,
+        action_id: ActionId,
+    ) -> Result<Task, StoreError> {
+        self.submit(move |db| db.submit_task(workflow_id, run_id, task_id, action_id))
+            .await
+    }
+
+    pub async fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {
+        self.submit(move |db| db.claim_task(worker_id)).await
+    }
+
+    pub async fn task(&self, id: TaskId) -> Result<Option<Task>, StoreError> {
+        self.submit(move |db| db.task(id)).await
     }
 
     /// Drain accepted work and wait until the file lock has been released.

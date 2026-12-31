@@ -256,3 +256,46 @@ fn cancellation_records_the_winning_terminal_event() {
         assert_eq!(run.cancellation(), expected);
     }
 }
+
+#[test]
+fn task_reducer_rejects_skipped_and_repeated_claims_without_mutation() {
+    use ak_core::{ActionId, LeaseToken, TaskId, WorkerId, execution::Lease};
+    let task_id = TaskId::new();
+    let queue = TaskQueued {
+        task_id,
+        action_id: ActionId::new(),
+    };
+    let lease = Lease {
+        worker_id: WorkerId::new(),
+        lease_token: LeaseToken::new(),
+        fencing_token: 1,
+        expires_at: OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(30),
+    };
+    let claim = TaskClaimed { task_id, lease };
+    for tail in [
+        vec![claim],
+        vec![queue, queue],
+        vec![
+            queue,
+            TaskClaimed {
+                task_id,
+                lease: Lease {
+                    fencing_token: 2,
+                    ..lease
+                },
+            },
+        ],
+        vec![queue, claim, claim],
+        vec![queue, claim, RunCompleted {}],
+    ] {
+        let mut events = history(&[vec![RunStarted {}], tail].concat());
+        let last = events.pop().unwrap();
+        let mut run = ExecutionProjection::start(&events[0], 16).unwrap();
+        for event in &events[1..] {
+            run.apply(event).unwrap();
+        }
+        let before = run.clone();
+        assert!(matches!(run.apply(&last), Err(ExecutionError::Transition)));
+        assert_eq!(run, before);
+    }
+}

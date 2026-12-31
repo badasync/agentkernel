@@ -1,16 +1,18 @@
 //! ADR 0006 execution history. Each run has exactly one schema. Existing
 //! recorders, stores and replay APIs continue to handle v1 directly.
 //! New consumers dispatch on the first record, then reduce with the matching
-//! projection. This module models run-level events only. Task, lease and
-//! checkpoint records belong to the transactions that introduce them.
+//! projection. Task transitions share the causal history of their run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::{OffsetDateTime, UtcOffset};
 
-use crate::{CorrelationId, EventEnvelope, EventError, EventId, RunId, WorkflowId};
+use crate::{
+    ActionId, CorrelationId, EventEnvelope, EventError, EventId, LeaseToken, RunId, TaskId,
+    WorkerId, WorkflowId,
+};
 
 pub const EVENT_SCHEMA_VERSION: u16 = 2;
 
@@ -92,6 +94,31 @@ impl VersionedEvent {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lease {
+    pub worker_id: WorkerId,
+    pub lease_token: LeaseToken,
+    pub fencing_token: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TaskState {
+    Queued,
+    Leased(Lease),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Task {
+    pub workflow_id: WorkflowId,
+    pub run_id: RunId,
+    pub task_id: TaskId,
+    pub action_id: ActionId,
+    pub state: TaskState,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
 pub enum ExecutionPayload {
     RunCreated {
@@ -100,6 +127,14 @@ pub enum ExecutionPayload {
         parent_run_id: Option<RunId>,
     },
     RunStarted {},
+    TaskQueued {
+        task_id: TaskId,
+        action_id: ActionId,
+    },
+    TaskClaimed {
+        task_id: TaskId,
+        lease: Lease,
+    },
     CancellationRequested {},
     RunSuspended {},
     RunReconciled {},
@@ -184,6 +219,28 @@ impl ExecutionEvent {
             }
             .into());
         }
+        match self.payload {
+            ExecutionPayload::TaskQueued { task_id, action_id }
+                if !valid_id(task_id.as_uuid()) || !valid_id(action_id.as_uuid()) =>
+            {
+                return Err(ExecutionError::Identity);
+            }
+            ExecutionPayload::TaskClaimed { task_id, lease } => {
+                if !valid_id(task_id.as_uuid())
+                    || !valid_id(lease.worker_id.as_uuid())
+                    || !valid_id(lease.lease_token.as_uuid())
+                {
+                    return Err(ExecutionError::Identity);
+                }
+                if lease.fencing_token == 0
+                    || lease.expires_at.offset() != UtcOffset::UTC
+                    || lease.expires_at <= self.timestamp_utc
+                {
+                    return Err(ExecutionError::Transition);
+                }
+            }
+            _ => {}
+        }
         if let ExecutionPayload::RunCreated {
             root_run_id,
             parent_run_id,
@@ -242,6 +299,7 @@ pub struct ExecutionProjection {
     state: ExecutionState,
     cancellation: CancellationState,
     seen: BTreeSet<EventId>,
+    tasks: BTreeMap<TaskId, Task>,
     last_event_id: EventId,
     max_events: usize,
 }
@@ -278,9 +336,14 @@ impl ExecutionProjection {
             state: ExecutionState::Created,
             cancellation: CancellationState::None,
             seen: BTreeSet::from([event.event_id]),
+            tasks: BTreeMap::new(),
             last_event_id: event.event_id,
             max_events,
         })
+    }
+
+    pub fn task(&self, id: TaskId) -> Option<Task> {
+        self.tasks.get(&id).copied()
     }
 
     pub fn workflow_id(&self) -> WorkflowId {
@@ -340,7 +403,41 @@ impl ExecutionProjection {
 
         use ExecutionPayload::*;
         use ExecutionState::*;
+        // Until task settlement is implemented, no outstanding task can
+        // disappear behind a terminal run or be bypassed by cancellation.
+        if !self.tasks.is_empty()
+            && !matches!(event.payload, TaskQueued { .. } | TaskClaimed { .. })
+        {
+            return Err(ExecutionError::Transition);
+        }
         let next = match (self.state, event.payload) {
+            (Running, TaskQueued { task_id, action_id })
+                if !self.tasks.contains_key(&task_id)
+                    && !self.tasks.values().any(|t| t.action_id == action_id) =>
+            {
+                self.tasks.insert(
+                    task_id,
+                    Task {
+                        workflow_id: self.workflow_id,
+                        run_id: self.run_id,
+                        task_id,
+                        action_id,
+                        state: TaskState::Queued,
+                    },
+                );
+                Running
+            }
+            (Running, TaskClaimed { task_id, lease }) => {
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if task.state != TaskState::Queued || lease.fencing_token != 1 {
+                    return Err(ExecutionError::Transition);
+                }
+                task.state = TaskState::Leased(lease);
+                Running
+            }
             (Created, RunStarted {}) => Running,
             (Created | Cancelling | Suspended, RunCancelled {}) => Cancelled,
             (Running, CancellationRequested {}) => Cancelling,

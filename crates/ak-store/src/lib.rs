@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod limits;
+mod queue;
+pub use queue::TASK_CAPACITY;
 mod worker;
 
 pub use worker::StorageWorker;
@@ -19,7 +21,7 @@ use redb::{
     ReadableTableMetadata, TableDefinition,
 };
 
-const STORE_SCHEMA_VERSION: u64 = 1;
+const STORE_SCHEMA_VERSION: u64 = 2;
 const METADATA: TableDefinition<&str, &str> = TableDefinition::new("metadata");
 const RUNS: TableDefinition<&str, &str> = TableDefinition::new("runs");
 const EVENTS: TableDefinition<&str, &str> = TableDefinition::new("events");
@@ -38,6 +40,7 @@ struct Prefix {
 
 pub struct RedbEventStore {
     hot: Mutex<Option<Prefix>>,
+    queue: Mutex<Option<queue::Queue>>,
     storage: Storage,
 }
 
@@ -55,10 +58,12 @@ impl RedbEventStore {
         let database = builder.create(path).map_err(backend)?;
         let store = Self {
             hot: Mutex::default(),
+            queue: Mutex::default(),
             storage: Storage::ReadWrite(database),
         };
         store.initialize()?;
         store.verify_all()?;
+        store.verify_queue()?;
         Ok(store)
     }
 
@@ -68,9 +73,11 @@ impl RedbEventStore {
         let database = builder.open_read_only(path.as_ref()).map_err(backend)?;
         let store = Self {
             hot: Mutex::default(),
+            queue: Mutex::default(),
             storage: Storage::ReadOnly(database),
         };
         store.verify_all()?;
+        store.verify_queue()?;
         Ok(store)
     }
 
@@ -227,6 +234,7 @@ impl RedbEventStore {
                 let event: EventEnvelope = serde_json::from_str(&json)?;
                 let key = event_key(run_id, event.sequence);
                 let id = event.event_id;
+                self.exclude_execution_ids(run_id, id)?;
                 projection.apply(event)?;
                 if event_ids
                     .insert(id.to_string().as_str(), run_key.as_str())
@@ -421,7 +429,7 @@ fn validate_store_version(version: &str) -> Result<(), StoreError> {
     let found = version
         .parse::<u64>()
         .map_err(|_| StoreError::Corruption("invalid store schema version".to_owned()))?;
-    if found != STORE_SCHEMA_VERSION {
+    if !(1..=STORE_SCHEMA_VERSION).contains(&found) {
         return Err(StoreError::UnsupportedStoreSchema {
             found,
             supported: STORE_SCHEMA_VERSION,

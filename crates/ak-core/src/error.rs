@@ -55,6 +55,12 @@ pub enum EventError {
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error(transparent)]
+    Execution(#[from] crate::execution::ExecutionError),
+    #[error("durable task capacity exhausted")]
+    QueueFull,
+    #[error("task or execution identity conflict")]
+    IdentityConflict,
+    #[error(transparent)]
     InvalidEvent(#[from] EventError),
     #[error("run {0} was not found")]
     RunNotFound(RunId),
