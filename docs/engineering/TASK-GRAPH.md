@@ -10,7 +10,7 @@
 | M1-G04 | `#4` | Public repository governance, templates, policies, and branch protection | Closed | Governance |
 | M1-G05 | `#5` | Public documentation readiness and accuracy audit | Closed | Docs |
 | M1-G06 | `#6` | crates.io package naming decision (preserve Agent Kernel brand) | Closed | Governance |
-| M1-G07 | `#8` | Validate release verification workflow without publishing | In progress (review running) | CI |
+| M1-G07 | `#8` | Validate release verification workflow without publishing | Closed ([dry run](https://github.com/badasync/agentkernel/actions/runs/53044900830)) | CI |
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
 

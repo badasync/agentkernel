@@ -1,6 +1,9 @@
 # Mission 01 Verification Record
 
-**Status:** `CONDITIONALLY VERIFIED`  
+**Final status:** `VERIFIED` per the [closeout evidence](MISSION-01-REPORT.md#final-verification).
+
+## Historical Phase A record
+
 **Date:** 2026-12-31  
 **Source of Truth:** Captured files under `docs/reports/evidence/` and Phase A checks performed on 2026-12-31. No previously passing test suites were re-run unnecessarily during Phase A.
 
