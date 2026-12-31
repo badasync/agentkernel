@@ -1,0 +1,125 @@
+use std::{path::PathBuf, thread};
+
+use ak_core::{EventEnvelope, RunId, StoreError};
+use tokio::sync::{mpsc, oneshot};
+
+use super::{RedbEventStore, limits::Batch};
+
+type Command = Box<dyn FnOnce(&RedbEventStore) + Send>;
+
+/// One dedicated thread owns the store. Submission never waits for queue space.
+/// Once accepted, a command runs even if the caller drops the response future.
+pub struct StorageWorker {
+    commands: mpsc::Sender<Command>,
+    stopped: oneshot::Receiver<()>,
+}
+
+fn stopped() -> StoreError {
+    StoreError::Backend("storage worker stopped".into())
+}
+
+impl StorageWorker {
+    /// Open and verify the database on the worker. Up to 16 commands may wait.
+    pub async fn open(path: PathBuf, capacity: usize) -> Result<Self, StoreError> {
+        if !(1..=16).contains(&capacity) {
+            return Err(super::limit("worker capacity must be 1..=16"));
+        }
+        let (commands, mut queue) = mpsc::channel::<Command>(capacity);
+        let (ready, start) = oneshot::channel();
+        let (done, stopped_rx) = oneshot::channel();
+        thread::Builder::new()
+            .name("ak-store".into())
+            .spawn(move || {
+                match RedbEventStore::open(path) {
+                    Ok(db) => {
+                        let _ = ready.send(Ok(()));
+                        while let Some(command) = queue.blocking_recv() {
+                            command(&db);
+                        }
+                    }
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                    }
+                }
+                let _ = done.send(());
+            })?;
+        start.await.map_err(|_| stopped())??;
+        Ok(Self {
+            commands,
+            stopped: stopped_rx,
+        })
+    }
+
+    async fn submit<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&RedbEventStore) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let (send, recv) = oneshot::channel();
+        self.commands
+            .try_send(Box::new(move |store| {
+                let _ = send.send(operation(store));
+            }))
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => super::limit("worker queue full"),
+                mpsc::error::TrySendError::Closed(_) => stopped(),
+            })?;
+        recv.await.map_err(|_| stopped())?
+    }
+
+    /// Encode before queueing to bound retained bytes per command.
+    pub async fn append(&self, expected: u64, events: &[EventEnvelope]) -> Result<(), StoreError> {
+        let batch = Batch::encode(events)?;
+        self.submit(move |db| db.commit_batch(expected, batch))
+            .await
+    }
+
+    pub async fn runs_page(
+        &self,
+        after: Option<RunId>,
+        count: usize,
+    ) -> Result<Vec<(RunId, u64)>, StoreError> {
+        self.submit(move |db| db.runs_page(after, count)).await
+    }
+
+    pub async fn events_page(
+        &self,
+        id: RunId,
+        after: u64,
+        count: usize,
+    ) -> Result<Vec<EventEnvelope>, StoreError> {
+        self.submit(move |db| db.events_page(id, after, count))
+            .await
+    }
+
+    /// Drain accepted work and wait until the file lock has been released.
+    pub async fn shutdown(self) -> Result<(), StoreError> {
+        drop(self.commands);
+        self.stopped.await.map_err(|_| stopped())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn queue_full_fails_fast_and_shutdown_drains() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("db");
+        for capacity in [0, 17] {
+            assert!(StorageWorker::open(path.clone(), capacity).await.is_err());
+        }
+        let worker = StorageWorker::open(path, 1).await.unwrap();
+        let permit = worker.commands.reserve().await.unwrap();
+        assert!(
+            matches!(worker.runs_page(None,1).await,Err(StoreError::Backend(message)) if message.contains("queue full"))
+        );
+        let (sent, received) = oneshot::channel();
+        permit.send(Box::new(move |_| {
+            let _ = sent.send(thread::current().id());
+        }));
+        worker.shutdown().await.unwrap();
+        assert_ne!(received.await.unwrap(), thread::current().id());
+    }
+}

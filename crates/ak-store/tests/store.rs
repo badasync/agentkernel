@@ -377,3 +377,179 @@ fn newly_created_store_has_private_permissions() {
         0o600
     );
 }
+
+#[test]
+fn failed_hot_batch_rolls_back_events_ids_and_projection() {
+    let directory = TempDir::new().unwrap();
+    let path = database_path(&directory);
+    let store = RedbEventStore::open(&path).unwrap();
+    let id = RunId::new();
+    let start = started(id);
+    let end = completed(id, &start);
+    store.append(1, std::slice::from_ref(&start)).unwrap();
+    let extra = event(
+        id,
+        3,
+        Some(end.event_id),
+        EventPayload::RunCompleted {
+            outcome: "unexpected".into(),
+        },
+    );
+    assert!(store.append(2, &[end.clone(), extra]).is_err());
+    assert_eq!(store.runs_page(None, 1).unwrap(), [(id, 1)]);
+    store.append(2, std::slice::from_ref(&end)).unwrap();
+    drop(store);
+    let store = RedbEventStore::open_read_only(&path).unwrap();
+    assert_eq!(store.read(id).unwrap(), [start, end]);
+}
+
+#[test]
+fn only_one_competing_writer_can_advance_the_same_head() {
+    let directory = TempDir::new().unwrap();
+    let store = RedbEventStore::open(database_path(&directory)).unwrap();
+    let id = RunId::new();
+    let start = started(id);
+    store.append(1, std::slice::from_ref(&start)).unwrap();
+    std::thread::scope(|scope| {
+        let append = || store.append(2, &[completed(id, &start)]);
+        let a = scope.spawn(append);
+        let b = scope.spawn(append);
+        assert_ne!(a.join().unwrap().is_ok(), b.join().unwrap().is_ok());
+    });
+    assert_eq!(store.read(id).unwrap().len(), 2);
+}
+
+#[test]
+fn bounded_admission_rejects_large_or_deep_events_before_mutation() {
+    let directory = TempDir::new().unwrap();
+    let store = RedbEventStore::open(database_path(&directory)).unwrap();
+    let id = RunId::new();
+    let start = started(id);
+    assert!(store.append(1, &vec![start.clone(); 257]).is_err());
+    let huge = event(
+        id,
+        1,
+        None,
+        EventPayload::RunStarted {
+            objective: "x".repeat(1 << 20),
+        },
+    );
+    assert!(matches!(
+        store.append(1, &[huge]),
+        Err(StoreError::Serialization(_))
+    ));
+    let input = (0..33).fold(serde_json::Value::Null, |v, _| {
+        serde_json::Value::Array(vec![v])
+    });
+    for payload in [
+        EventPayload::ToolProposed {
+            tool: "t".into(),
+            input,
+        },
+        EventPayload::CheckpointSaved {
+            checkpoint_id: "x".repeat(257),
+            last_sequence: 1,
+        },
+    ] {
+        let second = event(id, 2, Some(start.event_id), payload);
+        assert!(matches!(
+            store.append(1, &[start.clone(), second]),
+            Err(StoreError::Backend(_))
+        ));
+    }
+    assert!(store.list_run_ids().unwrap().is_empty());
+    store.append(1, &[start]).unwrap();
+}
+
+#[test]
+fn legacy_rows_above_write_limit_remain_readable_and_extra_ids_fail_closed() {
+    let directory = TempDir::new().unwrap();
+    let path = database_path(&directory);
+    let id = RunId::new();
+    let store = RedbEventStore::open(&path).unwrap();
+    let mut row = started(id);
+    store.append(1, std::slice::from_ref(&row)).unwrap();
+    drop(store);
+    let mut large = event(
+        id,
+        1,
+        None,
+        EventPayload::RunStarted {
+            objective: "x".repeat(1 << 20),
+        },
+    );
+    large.event_id = row.event_id;
+    row = large;
+    {
+        let db = Database::create(&path).unwrap();
+        let tx = db.begin_write().unwrap();
+        tx.open_table(EVENTS)
+            .unwrap()
+            .insert(
+                format!("{id}:00000000000000000001").as_str(),
+                serde_json::to_string(&row).unwrap().as_str(),
+            )
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    assert_eq!(
+        RedbEventStore::open_read_only(&path)
+            .unwrap()
+            .read(id)
+            .unwrap(),
+        [row]
+    );
+    {
+        let db = Database::create(&path).unwrap();
+        let tx = db.begin_write().unwrap();
+        tx.open_table(EVENT_IDS)
+            .unwrap()
+            .insert(EventId::new().to_string().as_str(), id.to_string().as_str())
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    assert!(matches!(
+        RedbEventStore::open_read_only(&path),
+        Err(StoreError::Corruption(_))
+    ));
+}
+
+#[tokio::test]
+async fn worker_pages_use_exclusive_cursors_and_release_the_lock() {
+    let directory = TempDir::new().unwrap();
+    let path = database_path(&directory);
+    let worker = ak_store::StorageWorker::open(path.clone(), 2)
+        .await
+        .unwrap();
+    let mut ids = [RunId::new(), RunId::new()];
+    ids.sort();
+    for id in ids {
+        let first = started(id);
+        let second = completed(id, &first);
+        worker
+            .append(1, &[first.clone(), second.clone()])
+            .await
+            .unwrap();
+        assert_eq!(worker.events_page(id, 0, 1).await.unwrap(), [first]);
+        assert_eq!(worker.events_page(id, 1, 256).await.unwrap(), [second]);
+        assert!(
+            worker
+                .events_page(id, u64::MAX, 1)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(worker.events_page(id, 0, 257).await.is_err());
+    }
+    assert!(worker.runs_page(None, 0).await.is_err());
+    assert_eq!(worker.runs_page(None, 1).await.unwrap(), [(ids[0], 2)]);
+    assert_eq!(
+        worker.runs_page(Some(ids[0]), 2).await.unwrap(),
+        [(ids[1], 2)]
+    );
+    worker.shutdown().await.unwrap();
+    assert_eq!(
+        RedbEventStore::open(path).unwrap().list_run_ids().unwrap(),
+        ids
+    );
+}
