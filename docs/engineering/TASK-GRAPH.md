@@ -4,12 +4,12 @@
 
 | ID | Issue | Title | Status | Gate Type |
 |---|---|---|---|---|
-| M1-G01 | `#1` | Comprehensive independent review of four-crate baseline | In progress (AI review running) | Review |
-| M1-G02 | `#2` | Dependency vulnerability audit (`cargo-audit` and `cargo-deny`) | In progress (audit running; `cargo-audit` runs in CI) | Security / CI |
-| M1-G03 | `#3` | Cross-platform CI verification (Linux, macOS, Windows; stable & 1.90.0) | In progress (CI triggered on `main`) | CI |
-| M1-G04 | `#4` | Public repository governance, templates, policies, and branch protection | In progress (governance PR) | Governance |
-| M1-G05 | `#5` | Public documentation readiness and accuracy audit | In progress (audit running) | Docs |
-| M1-G06 | `#6` | crates.io package naming decision (preserve Agent Kernel brand) | Open (owner decision) | Governance |
+| M1-G01 | `#1` | Comprehensive independent review of four-crate baseline | Closed | Review |
+| M1-G02 | `#2` | Dependency vulnerability audit (`cargo-audit` and `cargo-deny`) | Closed | Security / CI |
+| M1-G03 | `#3` | Cross-platform CI verification (Linux, macOS, Windows; stable & 1.90.0) | Closed | CI |
+| M1-G04 | `#4` | Public repository governance, templates, policies, and branch protection | Closed | Governance |
+| M1-G05 | `#5` | Public documentation readiness and accuracy audit | Closed | Docs |
+| M1-G06 | `#6` | crates.io package naming decision (preserve Agent Kernel brand) | Closed | Governance |
 | M1-G07 | `#8` | Validate release verification workflow without publishing | In progress (review running) | CI |
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
