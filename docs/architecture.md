@@ -194,4 +194,12 @@ ADRs [0001](adr/0001-workspace-and-runtime.md), [0002](adr/0002-event-schema-and
 - Payload hashes and redb checksums are not keyed tamper-evidence. Backups, retention, compaction, streaming reads, migrations, and restored-backup tests are not implemented.
 - No subprocess crash-injection matrix, real checkpoint payload, cancellation controller, recovery, resume, reconciliation, or external side-effect semantics exists.
 - No live provider, policy engine, external tool, sandbox, SDK, MCP integration, terminal UI, multi-agent orchestration, benchmark result, or production readiness claim exists.
-- Durable scheduling, checkpoints, recovery, and cancellation are proposed in [MISSION-02-PROPOSAL.md](reports/MISSION-02-PROPOSAL.md); live providers, policy/tools, SDK, MCP, TUI, multi-agent orchestration, and sandboxing are deferred to M3–M5 in [ROADMAP.md](../ROADMAP.md).
+- Durable scheduling, checkpoints, recovery, and cancellation are proposed in [MISSION-02-PROPOSAL.md](reports/MISSION-02-PROPOSAL.md) and [ADR 0006](adr/0006-durable-execution-architecture.md); live providers, policy/tools, SDK, MCP, TUI, multi-agent orchestration, and sandboxing are deferred to M3–M5 in [ROADMAP.md](../ROADMAP.md).
+
+## Proposed Mission 02 target architecture (not yet implemented)
+
+[ADR 0006](adr/0006-durable-execution-architecture.md) defines the Mission 02 durable execution architecture (Issue `#10`):
+
+- **Identities:** `WorkflowId` and `ActionId` survive continuation runs; `RunId` and `AttemptId` are per-run/per-attempt; `IdempotencyKey` is workflow-scoped with canonical parameter digest validation.
+- **Storage boundary:** Async runtime workers communicate over a bounded channel with a dedicated synchronous blocking `redb` worker so transactions never cross `.await`.
+- **Checkpoints & recovery:** `CheckpointSnapshot` commits atomically with `CheckpointSaved`; `snapshot_digest` is verified on load, and the event log remains authoritative. Crashed `InFlight` non-idempotent actions transition to `Ambiguous` and require explicit reconciliation rather than automatic repetition.
