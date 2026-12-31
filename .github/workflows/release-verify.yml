@@ -3,6 +3,13 @@ name: Release verification
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate build, SBOM, and checksums without publishing attestations"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -25,6 +32,8 @@ jobs:
   validate-tag:
     name: Validate tag and source
     runs-on: ubuntu-24.04
+    outputs:
+      label: ${{ steps.meta.outputs.label }}
     steps:
       - name: Checkout complete history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -34,14 +43,22 @@ jobs:
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal
       - name: Check tag, package version, and main ancestry
+        id: meta
         env:
           TAG: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           pkg_id="$(cargo +stable pkgid --package ak-cli --locked)"
           version="${pkg_id##*[:#@]}"
-          [[ "$TAG" == "v${version}" ]]
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$TAG" == "v${version}" ]]
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            echo "label=${TAG}" >> "$GITHUB_OUTPUT"
+          else
+            short_sha="${GITHUB_SHA:0:7}"
+            echo "label=v${version}-dryrun-${short_sha}" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     name: Build ${{ matrix.target }}
@@ -57,7 +74,7 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       EXTENSION: ${{ matrix.extension }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.validate-tag.outputs.label }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -104,7 +121,7 @@ jobs:
 
   bundle:
     name: Assemble and verify release candidate
-    needs: build
+    needs: [validate-tag, build]
     runs-on: ubuntu-24.04
     steps:
       - name: Download release inputs
@@ -121,14 +138,14 @@ jobs:
       - name: Upload verified release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: agent-kernel-${{ github.ref_name }}-verification
+          name: agent-kernel-${{ needs.validate-tag.outputs.label }}-verification
           path: payload/
           if-no-files-found: error
           retention-days: 30
 
   attest:
     name: Attest binaries and SBOMs
-    needs: bundle
+    needs: [validate-tag, bundle]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -138,11 +155,12 @@ jobs:
       - name: Download verified release candidate
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: agent-kernel-${{ github.ref_name }}-verification
+          name: agent-kernel-${{ needs.validate-tag.outputs.label }}-verification
           path: dist
       - name: Recheck downloaded artifact contents
         run: cd dist && sha256sum --check SHA256SUMS
       - name: Create build-provenance attestation
+        if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
         with:
           subject-checksums: dist/SHA256SUMS
