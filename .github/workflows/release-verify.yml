@@ -93,17 +93,17 @@ jobs:
         run: cargo +stable install cargo-cyclonedx --version 0.5.10 --locked
       - name: Generate target-specific CycloneDX SBOM
         run: |
-          cargo +stable cyclonedx --manifest-path crates/ak-cli/Cargo.toml --describe binaries --target "$TARGET" --format json --spec-version 1.5 --override-filename "agent-kernel-${TAG}-${TARGET}"
+          cargo +stable cyclonedx --manifest-path crates/ak-cli/Cargo.toml --describe binaries --target "$TARGET" --format json --spec-version 1.5
           git diff --exit-code -- Cargo.lock
       - name: Stage binary and SBOM
         run: |
           binary="target/${TARGET}/release/agent-kernel${EXTENSION}"
-          sbom="crates/ak-cli/agent-kernel-${TAG}-${TARGET}.cdx.json"
+          sbom="crates/ak-cli/agent-kernel_bin.cdx.json"
           test -f "$binary"
           test -f "$sbom"
           mkdir -p payload checksums
           cp "$binary" "payload/agent-kernel-${TAG}-${TARGET}${EXTENSION}"
-          cp "$sbom" payload/
+          cp "$sbom" "payload/agent-kernel-${TAG}-${TARGET}.cdx.json"
       - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
