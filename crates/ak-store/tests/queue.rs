@@ -181,9 +181,12 @@ fn corrupt_payload_and_missing_tail_fail_on_both_open_modes() {
 
 #[test]
 fn committed_claim_survives_process_exit_without_destructors() {
-    const DB_ENV: &str = "AK_QUEUE_CRASH_TEST_PATH";
-    if let Some(path) = std::env::var_os(DB_ENV) {
-        let db = RedbEventStore::open(path).unwrap();
+    const TOKEN: &str = "AK_QUEUE_CRASH_TOKEN";
+    if let Ok(token) = std::env::var(TOKEN)
+        && uuid::Uuid::parse_str(&token).is_ok()
+        && std::fs::read_to_string(".ak-claim-test").as_deref().ok() == Some(token.as_str())
+    {
+        let db = RedbEventStore::open("./db").unwrap();
         db.claim_task(WorkerId::new()).unwrap().unwrap();
         std::process::exit(23);
     }
@@ -199,12 +202,15 @@ fn committed_claim_survives_process_exit_without_destructors() {
         )
         .unwrap();
     drop(db);
+    let token = uuid::Uuid::new_v4().to_string();
+    std::fs::write(dir.path().join(".ak-claim-test"), &token).unwrap();
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "committed_claim_survives_process_exit_without_destructors",
         ])
-        .env(DB_ENV, &path)
+        .current_dir(dir.path())
+        .env(TOKEN, token)
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(23));
