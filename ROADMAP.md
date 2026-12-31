@@ -5,16 +5,16 @@ Status reflects this repository, not a release or adoption claim.
 ## M0 — Engineering foundation: implemented locally
 
 - Modular Cargo workspace, typed errors, stable/MSRV policy, lockfile, tests, CI definitions, dual-license files, ADRs, and public documentation.
-- Official GitHub repository: `https://github.com/badasync/agentkernel`. Crates.io naming remains provisional; the occupied `agent-kernel` crate requires a publication decision.
+- Official GitHub repository: `https://github.com/badasync/agentkernel`. [Intended package names](docs/engineering/PROJECT-STATE.md) are approved. No publication is authorized.
 
-## M1 — Flight Recorder and recorded replay: conditionally verified locally
+## M1 — Flight Recorder and recorded replay: verified
 
 - Mock recording, persistent event history, inspection, JSONL export, and terminal-only offline replay.
 - Lifecycle, sequence, digest, causation, and corruption validation with restart tests.
 - Exact-value redaction and no external execution surface.
-- Handover records: [report](docs/reports/MISSION-01-REPORT.md), [verification](docs/reports/MISSION-01-VERIFICATION.md), [security review](docs/reports/MISSION-01-SECURITY-REVIEW.md). Final independent-review gate, `cargo audit`, and cross-platform CI remain outstanding.
+- Handover records: [report](docs/reports/MISSION-01-REPORT.md), [verification](docs/reports/MISSION-01-VERIFICATION.md), [security review](docs/reports/MISSION-01-SECURITY-REVIEW.md). [Release dry run](https://github.com/badasync/agentkernel/actions/runs/53044900830) passed.
 
-## M2 — Durable execution: proposed
+## M2 — Durable execution: in progress
 
 - See [docs/reports/MISSION-02-PROPOSAL.md](docs/reports/MISSION-02-PROPOSAL.md).
 

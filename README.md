@@ -103,6 +103,6 @@ CI defines stable and MSRV tests on Linux, macOS, and Windows, plus `cargo-audit
 
 ## Project status and naming
 
-The project is unreleased. Official repository: `https://github.com/badasync/agentkernel`. Mission 01 is **`CONDITIONALLY VERIFIED`** (see [report](docs/reports/MISSION-01-REPORT.md), [verification](docs/reports/MISSION-01-VERIFICATION.md), [security review](docs/reports/MISSION-01-SECURITY-REVIEW.md), and [Mission 02 proposal](docs/reports/MISSION-02-PROPOSAL.md)). The `agent-kernel` crate name is occupied on crates.io (`creeper-scr/agent-kernel`, HTTP `200` confirmed on 2026-12-31). The `ak-core`, `ak-store`, `ak-runtime`, and `ak-cli` endpoints and the formerly proposed `github.com/agent-kernel/agent-kernel` URL returned `404` during the check; these checks do not reserve names. **Agent Kernel** remains the project brand; confirm crate names again before any publication.
+The project is unreleased. Official repository: `https://github.com/badasync/agentkernel`. Mission 01 is **VERIFIED**. See [verification evidence](docs/reports/MISSION-01-REPORT.md#final-verification), [intended package names](docs/engineering/PROJECT-STATE.md) and the [Mission 02 task graph](docs/engineering/TASK-GRAPH.md).
 
 Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Contributions are accepted under the same dual license. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [ROADMAP.md](ROADMAP.md), and [CHANGELOG.md](CHANGELOG.md).

@@ -1,6 +1,10 @@
 # Mission 01 progress
 
-## Current status
+## Final status
+
+**VERIFIED**. See the [final verification](MISSION-01-REPORT.md#final-verification). The entries below preserve the earlier handover.
+
+## Historical baseline
 
 Mission 01 baseline (`24cd91f`) is pushed to `https://github.com/badasync/agentkernel` (`main`), sanitized from local commit `11f559e`. GitHub Actions run `52864534123` passed lint, `cargo-audit`, `cargo-deny`, Linux (stable + `1.90.0`), and Windows (stable + `1.90.0`). `macos-14` was cancelled as unsupported (PR fixing to `macos-15` in flight). Classification remains **`CONDITIONALLY VERIFIED`** until remaining M1 PRs/gates close.
 

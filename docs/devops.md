@@ -24,7 +24,7 @@ The current Cargo graph includes system-interface crates such as `libc` and `rus
 
 ## Release verification
 
-`.github/workflows/release-verify.yml` is triggered only by a version tag. It reruns CI, checks tag/version/main ancestry, builds x86_64 Linux/macOS/Windows binaries, generates CycloneDX SBOMs and SHA-256 checksums, verifies the bundle, and creates GitHub build-provenance attestations. OIDC and attestation permissions are limited to the final job. It has no package, GitHub Release, container, or service publishing step.
+`.github/workflows/release-verify.yml` supports version tags and manual dispatch with `dry_run=true`. Manual runs reject false, use a commit-specific label and skip the entire privileged attestation job. The following describes the tag path. It reruns CI, checks tag/version/main ancestry, builds x86_64 Linux/macOS/Windows binaries, generates CycloneDX SBOMs and SHA-256 checksums, verifies the bundle, and creates GitHub build-provenance attestations. OIDC and attestation permissions are limited to the final job. It has no package, GitHub Release, container, or service publishing step.
 
 The workflow is proposed repository automation and has not been executed by a local mission verification. A maintainer must test it in the intended GitHub environment before relying on it.
 

@@ -1,6 +1,6 @@
 # Mission 01 Report — Flight Recorder and Deterministic Recorded Replay
 
-**Status:** `CONDITIONALLY VERIFIED`  
+**Status:** `VERIFIED`
 **Date:** 2026-12-31  
 **Workspace Version:** `0.1.0` (unreleased)  
 **Edition / MSRV:** Rust `2024` / `1.90`  
@@ -10,19 +10,30 @@
 
 Mission 01 delivers the local-first, single-user flight-recorder vertical slice for **Agent Kernel**: a four-crate Rust workspace (`ak-core`, `ak-store`, `ak-runtime`, `ak-cli` producing the `agent-kernel` binary) that records a deterministic mock agent trace into an embedded transactional `redb` database, redacts registered secrets prior to hashing and persistence, validates event integrity and lifecycle invariants on every write and read, exports validated JSONL without overwriting existing files, and replays completed histories offline without providers, tools, network access, clocks, or randomness.
 
-Every local functional and technical check passes (31/31 tests on both stable Rust `1.92.0` and declared MSRV `1.90.0`, formatting, Clippy `-D warnings`, release build, `cargo-deny`, and multi-process CLI demo). Mission 01 is classified as **`CONDITIONALLY VERIFIED`** rather than `VERIFIED` because:
+## Final verification
 
-1. **Final comprehensive independent-review gate** remains **blocked by provider rate limits** (prior targeted review passes completed, including canonical-UUID index validation; a same-session internal review was performed during Phase A closeout and does not replace independent review).
-2. **`cargo audit`:** Not installed locally; subsequently passed live on GitHub Actions (`cargo-audit 0.23.0 --deny warnings`, run `52864534123` on `main` commit `24cd91f`).
-3. **Cross-platform CI:** Linux (`ubuntu-24.04`) and Windows (`windows-2022`) passed on both stable and MSRV `1.90.0` on GitHub Actions (`52864534123`). `macos-14` jobs were cancelled because GitHub Actions no longer supports `'macos-14-arm64-us-default'` (tracked in issue `#3` for migration to `macos-15`). `release-verify.yml` has not yet executed.
+The owner [accepted](https://github.com/badasync/agentkernel/issues/1#issuecomment-8239624516) the
+[independent AI review](https://github.com/badasync/agentkernel/issues/1#issuecomment-8239408430)
+of `28f87bf` under the [review policy](../engineering/REVIEW-POLICY.md). No separate
+human GitHub approval was recorded. Three low-priority scaling observations covered
+full-history validation, JSONL buffering and secret scanning.
+
+[Release verification](https://github.com/badasync/agentkernel/actions/runs/53044900830)
+at `ecf79eb` passed all eight checks, including the dependency audit and stable/MSRV
+tests on Linux, macOS 15 and Windows. Local verification passed 37 tests on each
+toolchain, formatting, Clippy, release build, deny and audit. The [dry-run evidence](https://github.com/badasync/agentkernel/issues/8#issuecomment-8266625147)
+covers three x86_64 binaries, three CycloneDX 1.5 SBOMs and six verified SHA-256
+digests. Tag checks received static review only. Attestation was skipped.
+All seven [Mission 01 gates](https://github.com/badasync/agentkernel/milestone/1) are closed.
+Publication remains unauthorized.
 
 ## Delivered Scope
 
 | Crate | Source Files | Test Files | Summary |
 |---|---|---|---|
-| `ak-core` | `lib.rs`, `error.rs`, `id.rs`, `event.rs`, `state.rs`, `store.rs` | `tests/lifecycle.rs` (11 tests) | Typed UUID newtypes, schema-v1 `EventEnvelope`, 11 `EventType`/`EventPayload` variants, SHA-256 payload digest, pure `RunProjection` lifecycle reducer, synchronous `EventStore` trait. |
-| `ak-store` | `lib.rs` | `tests/store.rs` (10 tests) | `RedbEventStore` using `redb = 5.0.1`, `Durability::Immediate`, page integrity-on-open, read-only handle, schema v1 check, canonical lowercase hyphenated UUID enforcement, global `EVENT_IDS` uniqueness, run-head parity, bidirectional index verification, Unix `0700`/`0600` creation permissions. |
-| `ak-runtime` | `lib.rs`, `redaction.rs` | `tests/recording.rs` (6 tests) | `FlightRecorder<S>`, `MockRun::demo()`, `SecretRedactor` (exact-value recursive leftmost-longest key/value redaction with collision rejection), `Inspection`, `RunSummary`, JSONL export, and pure `replay_events`. |
+| `ak-core` | `lib.rs`, `error.rs`, `id.rs`, `event.rs`, `state.rs`, `store.rs` | `tests/lifecycle.rs` (14 tests) | Typed UUID newtypes, schema-v1 `EventEnvelope`, 11 `EventType`/`EventPayload` variants, SHA-256 payload digest, pure `RunProjection` lifecycle reducer, synchronous `EventStore` trait. |
+| `ak-store` | `lib.rs` | `tests/store.rs` (11 tests) | `RedbEventStore` using `redb = 5.0.1`, `Durability::Immediate`, page integrity-on-open, read-only handle, schema v1 check, canonical lowercase hyphenated UUID enforcement, global `EVENT_IDS` uniqueness, run-head parity, bidirectional index verification, Unix `0700`/`0600` creation permissions. |
+| `ak-runtime` | `lib.rs`, `redaction.rs` | `tests/recording.rs` (8 tests) | `FlightRecorder<S>`, `MockRun::demo()`, `SecretRedactor` (exact-value recursive leftmost-longest key/value redaction with collision rejection), `Inspection`, `RunSummary`, JSONL export, and pure `replay_events`. |
 | `ak-cli` | `main.rs`, `output_tests.rs` (1 test) | `tests/cli.rs` (3 tests) | `agent-kernel` binary with `demo`, `list`, `inspect`, `replay`, `export`; `--db`, `--json`, atomic `persist_noclobber` file export, platform data dir defaults, fallible stdout/stderr writes, plain `tracing-subscriber` logging to stderr. |
 
 All four first-party crates enforce `#![forbid(unsafe_code)]`. No Python, JavaScript, Node.js, native database server, OpenSSL, or cloud credential is required.
@@ -55,7 +66,7 @@ Read-only HTTP checks against crates.io and GitHub confirmed:
 | `https://crates.io/api/v1/crates/ak-cli` | `404` | Unallocated at check time (not reserved). |
 | `https://github.com/agent-kernel/agent-kernel` | `404` | Unallocated at check time (not reserved). |
 
-**Brand decision:** Preserve **Agent Kernel** as the project brand and `agent-kernel` as the workspace binary name (installed by `ak-cli` or a future chosen crates.io umbrella name). Confirm crate and GitHub org availability again immediately before any public publication; nothing has been published or pushed.
+The [owner decision](https://github.com/badasync/agentkernel/issues/6#issuecomment-8239623612) preserves internal names and the CLI binary. See [project state](../engineering/PROJECT-STATE.md) for intended public names. No packages were reserved or published.
 
 ## Handover Artifacts
 
