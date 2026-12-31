@@ -13,8 +13,8 @@ edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 authors = ["Agent Kernel contributors"]
-repository = "https://github.com/agent-kernel/agent-kernel"
-homepage = "https://github.com/agent-kernel/agent-kernel"
+repository = "https://github.com/badasync/agentkernel"
+homepage = "https://github.com/badasync/agentkernel"
 readme = "README.md"
 
 [workspace.dependencies]

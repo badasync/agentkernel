@@ -13,8 +13,8 @@ Mission 01 delivers the local-first, single-user flight-recorder vertical slice 
 Every local functional and technical check passes (31/31 tests on both stable Rust `1.92.0` and declared MSRV `1.90.0`, formatting, Clippy `-D warnings`, release build, `cargo-deny`, and multi-process CLI demo). Mission 01 is classified as **`CONDITIONALLY VERIFIED`** rather than `VERIFIED` because:
 
 1. **Final comprehensive independent-review gate** remains **blocked by provider rate limits** (prior targeted review passes completed, including canonical-UUID index validation; a same-session internal review was performed during Phase A closeout and does not replace independent review).
-2. **`cargo audit`** is not installed in this local environment (it is configured in `.github/workflows/ci.yml` as `cargo-audit 0.23.0`).
-3. **Cross-platform CI** (Linux/macOS/Windows on GitHub Actions) and `release-verify.yml` have not been executed because there is no GitHub remote yet.
+2. **`cargo audit`:** Not installed locally; subsequently passed live on GitHub Actions (`cargo-audit 0.23.0 --deny warnings`, run `52864534123` on `main` commit `24cd91f`).
+3. **Cross-platform CI:** Linux (`ubuntu-24.04`) and Windows (`windows-2022`) passed on both stable and MSRV `1.90.0` on GitHub Actions (`52864534123`). `macos-14` jobs were cancelled because GitHub Actions no longer supports `'macos-14-arm64-us-default'` (tracked in issue `#3` for migration to `macos-15`). `release-verify.yml` has not yet executed.
 
 ## Delivered Scope
 

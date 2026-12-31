@@ -43,7 +43,7 @@ Raw transcripts of earlier review passes are not stored in the repository; the f
 | **Medium** | Synchronous `redb` I/O inside `pub async fn record_mock` runs directly on Tokio `current_thread` | `crates/ak-runtime/src/lib.rs`, `ak-cli` | **Deferred to M2** (dedicated blocking storage worker) |
 | **Medium** | Unkeyed payload-only SHA-256 digest; unencrypted database at rest | `crates/ak-core/src/event.rs`, `ak-store` | **Documented limitation** (threat model) |
 | **Medium** | Literal-only exact-value redaction (`str::find` loop); low-level `EventStore` callers bypass redactor | `crates/ak-runtime/src/redaction.rs` | **Documented limitation**; broader detection planned for M3 |
-| **Low** | `InvalidCausation` diagnostic reports `self.seen_event_ids.last()` (UUIDv4-sorted max rather than sequence-previous event) | `crates/ak-core/src/state.rs:183` | **Deferred to M2** |
+| **Low** | `InvalidCausation` diagnostic reports `self.seen_event_ids.last()` (UUIDv4-sorted max rather than sequence-previous event) | `crates/ak-core/src/state.rs:179` | **Deferred to M2** |
 | **Low** | `ak_core::Error` unused; CLI `--no-color` hidden unused flag; `FromStr` accepts non-canonical UUIDs normalized before DB lookup | `ak-core`, `ak-cli` | **Deferred cleanup** |
 | **Low** | Minor Unix TOCTOU between `path.exists()`, `builder.create()`, and `set_permissions(0o600)`; `export_file` does not `fsync` parent dir after `persist_noclobber`; symlink/path-replacement races in untrusted dirs | `ak-store`, `ak-cli` | **Documented / M2 hardening** |
 | **Low** | `deny.toml` contains 6 unmatched license allowances; 2 duplicate Windows-only transitive crate versions (`windows-link`, `windows-sys`) | `deny.toml`, `Cargo.lock` | **Non-blocking warnings** |

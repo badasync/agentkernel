@@ -18,7 +18,7 @@ cargo deny --locked check
 
 ## Dependency review
 
-Selected for M1: Tokio, Serde, redb, Clap, Tracing, Thiserror, UUID, `time`, SHA-2, `serde_json`, and `tempfile`; Proptest is development-only. redb 5.0.1 sets the declared MSRV of Rust 1.90. Reqwest/rustls is deferred to live-provider work, Criterion to a measured benchmark milestone, and native TLS is not used.
+Selected for M1: Tokio, Serde, redb, Clap, Tracing, `tracing-subscriber`, Thiserror, UUID, `time`, SHA-2, `serde_json`, and `tempfile` (runtime dep of `ak-cli` for no-overwrite export, and dev-dep in tests); Proptest is development-only. redb 5.0.1 sets the declared MSRV of Rust 1.90. Reqwest/rustls is deferred to live-provider work, Criterion to a measured benchmark milestone, and native TLS is not used.
 
 The current Cargo graph includes system-interface crates such as `libc` and `rustix`; no claim is made that the complete dependency tree avoids all system FFI, assembly, or `unsafe` internals. Review `cargo tree`, `cargo deny`, target-specific SBOMs, and transitive build scripts when dependencies change.
 

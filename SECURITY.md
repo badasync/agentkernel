@@ -6,7 +6,7 @@ Agent Kernel is unreleased; no version currently receives security updates. The 
 
 ## Reporting a vulnerability
 
-When the project is published on GitHub, use the repository's **Security → Report a vulnerability** private advisory flow. Until that channel exists, do not submit vulnerability details to a public issue or publish unredacted event logs. Maintainers must enable and document a working private reporting channel before accepting public security reports.
+The repository is hosted at `https://github.com/badasync/agentkernel`. Do **not** submit vulnerability details to a public issue or publish unredacted event logs. Use GitHub's **Security → Report a vulnerability** private advisory flow at `https://github.com/badasync/agentkernel/security/advisories/new` once Private Vulnerability Reporting is confirmed enabled in repository settings. Until confirmed active, avoid posting sensitive vulnerability details publicly.
 
 Include the affected commit, operating system, command or code path, impact, and a minimal reproduction. Remove credentials, proprietary prompts, personal data, and unregistered sensitive values from traces. Exact-value redaction does not guarantee that a trace is safe to share.
 
