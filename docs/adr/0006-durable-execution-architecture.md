@@ -1,6 +1,6 @@
 # ADR 0006: Durable Execution Architecture (Mission 02)
 
-Status: Proposed  
+Status: Accepted on merge
 Date: 2026-12-31  
 Issue: #10 (M2-01)  
 Predecessors: ADR 0001, ADR 0002, ADR 0003, ADR 0004
@@ -41,16 +41,20 @@ State machines are pure, deterministic, and enforced inside `ak-core` before any
 
 #### Workflow / Run Lifecycle (`RunState`)
 - **Non-terminal states:** `Created` -> `Running` -> `Cancelling`
-- **Terminal states:** `Completed`, `Failed`, `Cancelled`, `Suspended` (awaiting explicit continuation/reconciliation)
+- **Terminal states:** `Completed`, `Failed`, `Cancelled`
+- **Paused:** `Suspended` requires operator action.
 - **Valid transitions:**
   - `Created` -> `Running` | `Cancelled`
   - `Running` -> `Cancelling` | `Completed` | `Failed` | `Suspended`
   - `Cancelling` -> `Cancelled` | `Completed` (if completion commits first) | `Failed` | `Suspended` (if an in-flight action becomes `Ambiguous`)
-  - `Suspended` -> `Running` (via new continuation `RunId` or explicit reconciliation) | `Cancelled`
+  - `Suspended` -> `Running` (explicit reconciliation only) | `Cancelled`
+
+Continuation always creates a new `RunId` in `Created` and leaves the parent history intact. Only one run may dispatch work for the workflow. A superseded parent cannot resume. Resolve ambiguous actions before continuation.
 
 #### Task Lifecycle (`TaskState`)
 - **Non-terminal states:** `Queued` -> `Leased` -> `Running` -> `WaitingRetry` | `Cancelling`
-- **Terminal states:** `Completed`, `Failed`, `Cancelled`, `Ambiguous`
+- **Terminal states:** `Completed`, `Failed`, `Cancelled`
+- **Paused:** `Ambiguous` requires explicit reconciliation.
 - **Valid transitions:**
   - `Queued` -> `Leased` | `Cancelled`
   - `Leased` -> `Running` | `Queued` (lease expired before execution started) | `Cancelling`
@@ -111,7 +115,10 @@ Checkpoints accelerate recovery without replacing the event log as the source of
 
 ### 5. Cancellation Semantics
 
-1. **Cooperative Cancellation:** Cancellation requests persist a `CancellationRequested` intent in `redb` immediately and transition the run/task to `Cancelling`. Workers poll cancellation state at safe checkpoints and between action steps.
+1. **Cooperative Cancellation:** Persist `CancellationState` per run and task. It starts at `None`. Atomically record `CancellationRequested`, set `Requested` and stop new dispatch and retries. Repeated requests are idempotent.
+   - Cancel a `Created` run and `Queued` or `WaitingRetry` tasks directly. Move a `Running` run and `Leased` or `Running` tasks to `Cancelling`. Workers check intent before starting work and between steps.
+   - Keep `Suspended` runs and `Ambiguous` tasks paused until explicit reconciliation. Pending cancellation prohibits requeue or resume. Reconcile outstanding outcomes before finalizing the run.
+   - On a terminal transition, resolve `Requested` to `Acknowledged` for cancellation or `Superseded` for completion or failure. Never overwrite a terminal outcome.
 2. **Cancel-vs-Completion Races:**
    - Resolved atomically by `redb` single-writer serializability: whichever terminal transition (`Completed` vs `Cancelled`) commits first in the write transaction wins.
    - If `Completed` commits first, a concurrent `Cancel` request returns `AlreadyTerminal(Completed)` and does not rewrite history.
@@ -125,7 +132,7 @@ Checkpoints accelerate recovery without replacing the event log as the source of
 2. **Worker Leases:**
    - Claiming a `Queued` task atomically assigns `(worker_id: WorkerId, lease_token: LeaseToken, lease_expires_at: OffsetDateTime)` and increments `fencing_token: u64` (strictly monotonic per `TaskId`).
    - Workers renew leases periodically via heartbeats before `lease_expires_at`.
-3. **Fencing Enforcement:** Every state-mutating write for a task (progress, checkpoint, completion, retry, failure) MUST present `(lease_token, fencing_token)`. Inside the `redb` write transaction, the store verifies `stored.lease_token == presented.lease_token && stored.fencing_token == presented.fencing_token`. Stale/zombie workers receive `StaleFencingToken` and abort without mutating state.
+3. **Fencing Enforcement:** Validate every worker mutation (including renewal, progress, checkpoint, completion, retry and failure) inside its write transaction. Require an active lease in a compatible task state, matching worker ID, lease token and fencing token, and a trusted clock sample taken after acquiring the writer with `now_utc() < lease_expires_at`. Otherwise return `StaleFencingToken` without mutation, even before reclaim. Scheduler claims, expiry recovery and operator reconciliation use separate transitions that validate their own preconditions atomically and invalidate displaced leases.
 4. **Stale-Worker Recovery:** When `now_utc() >= lease_expires_at`, the scheduler may reclaim the task, issue a new `LeaseToken` and incremented `fencing_token`, and route the task through recovery classification (Section 7) before re-execution.
 
 ---
