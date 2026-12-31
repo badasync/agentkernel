@@ -2,7 +2,7 @@
 
 ## Current status
 
-Mission 01 Phase A closeout is complete as **`CONDITIONALLY VERIFIED`**. All four engineering handover reports exist, documentation links are verified, live crates.io naming checks are recorded, secret/artifact scans passed, and local Git initialization + baseline commit are ready to execute. Mission 02 Phase B has **not** started and requires explicit user authorization accepting outstanding gates. No sub-agents are active.
+Mission 01 baseline (`24cd91f`) is pushed to `https://github.com/badasync/agentkernel` (`main`), sanitized from local commit `11f559e`. GitHub Actions run `52864534123` passed lint, `cargo-audit`, `cargo-deny`, Linux (stable + `1.90.0`), and Windows (stable + `1.90.0`). `macos-14` was cancelled as unsupported (PR fixing to `macos-15` in flight). Classification remains **`CONDITIONALLY VERIFIED`** until remaining M1 PRs/gates close.
 
 ## Completed tasks
 

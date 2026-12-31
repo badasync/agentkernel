@@ -5,7 +5,7 @@ Status reflects this repository, not a release or adoption claim.
 ## M0 — Engineering foundation: implemented locally
 
 - Modular Cargo workspace, typed errors, stable/MSRV policy, lockfile, tests, CI definitions, dual-license files, ADRs, and public documentation.
-- Naming remains provisional; the occupied `agent-kernel` crate requires a publication decision.
+- Official GitHub repository: `https://github.com/badasync/agentkernel`. Crates.io naming remains provisional; the occupied `agent-kernel` crate requires a publication decision.
 
 ## M1 — Flight Recorder and recorded replay: conditionally verified locally
 

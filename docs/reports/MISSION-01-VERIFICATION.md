@@ -14,14 +14,14 @@
 | `cargo +1.90.0 test --workspace --locked` (MSRV `1.90.0`) | **PASS** | `evidence/test-msrv.txt` — **31 passed, 0 failed, 0 ignored**, 0 doc-tests. |
 | `cargo build --workspace --release --locked` | **PASS** | `evidence/build-release.txt` (12.36s); binary `target/release/agent-kernel` (`3.1M`). |
 | `cargo deny check` (`0.22.3`) | **PASS (warnings)** | `evidence/cargo-deny.txt` — `advisories ok, bans ok, licenses ok, sources ok`. Non-blocking warnings: 6 unmatched license allowances in `deny.toml` (`BSD-2-Clause`, `BSD-3-Clause`, `CC0-1.0`, `ISC`, `Unicode-DFS-2016`, `Zlib`) and 2 duplicate Windows-only transitive crate versions (`windows-link` `0.2.1`/`0.101.0`, `windows-sys` `0.61.2`/`0.101.0`). |
-| `cargo audit --deny warnings` | **NOT RUN** | `cargo-audit` is not installed in this local environment. Pinned to `0.23.0` in `.github/workflows/ci.yml`. |
+| `cargo audit --deny warnings` | **PASS (CI)** | Not installed locally; passed on GitHub Actions (`52864534123`, `cargo-audit 0.23.0`) on `main` commit `24cd91f`. |
 | Multi-process CLI demo & persistence | **PASS** | `evidence/demo-session.txt`, run `f6f67db8-c62f-4592-8d13-444bfef14c98`, 8 events `Completed`. |
 | Replay equality | **PASS** | `diff -u evidence/final-demo.json evidence/final-replay.json` → identical (1,553 bytes each); `evidence/replay-diff.txt` (0 bytes). |
-| JSONL export | **PASS** | `evidence/final-run.jsonl` (8 lines, 4,398 bytes, mode `0600`, ignored by `.gitignore` `*.jsonl`); `sha256sum` verified: `ebeb508164df9d3a5462d8fa0e51b461a201649dc03b3dca1816ae97ec844fa6` (matches `evidence/final-export-summary.txt`). |
+| JSONL export | **PASS** | `evidence/final-run.jsonl` (8 lines, 4,398 bytes, mode `0600`, ignored by `.gitignore` `*.jsonl` — fresh clones contain `evidence/final-export-summary.txt`); `sha256sum` verified: `ebeb508164df9d3a5462d8fa0e51b461a201649dc03b3dca1816ae97ec844fa6` (matches `evidence/final-export-summary.txt`). |
 | Secret redaction check | **PASS** | `evidence/redaction-check.txt` (`true` for absence of `AK-DEMO-` prefix in export). `recording_restart_export_and_replay_preserve_projection` scans raw `events.redb` bytes for the exact canary. |
 | Secret & artifact repository scan (Phase A) | **PASS** | Regex scan across all non-`target/` files for `AK-DEMO-<32hex>`, `sk-*`, `ghp_*`, `AKIA*`, and private key headers found **0 matches**. Only generated file outside `target/` is `docs/reports/evidence/final-run.jsonl`, which is ignored by `.gitignore`. |
 | Markdown relative link check (Phase A) | **PASS** | Previously broken link `docs/architecture.md:197` → `reports/MISSION-02-PROPOSAL.md` resolved by creating [MISSION-02-PROPOSAL.md](MISSION-02-PROPOSAL.md). |
-| GitHub Actions (Linux/macOS/Windows, `release-verify.yml`) | **NOT RUN** | YAML definitions exist; no GitHub remote exists. |
+| GitHub Actions (Linux/macOS/Windows, `release-verify.yml`) | **PARTIAL** | Run `52864534123` on `main` (`24cd91f`): `ubuntu-24.04` & `windows-2022` (stable + `1.90.0`), lint, and audit/deny **PASSED**. `macos-14` cancelled (`'macos-14-arm64-us-default'` unsupported; tracked in `#3`). `release-verify.yml` unexecuted. |
 | Final comprehensive independent review | **BLOCKED** | Blocked by provider rate limits. |
 
 *Evidence caveat:* The saved `.txt` captures record tool stdout/stderr without embedded shell command headers or exit codes; pass/fail status reflects captured outputs cross-referenced with [MISSION-01-PROGRESS.md](MISSION-01-PROGRESS.md).

@@ -4,24 +4,28 @@ Agent Kernel is an unreleased, Rust-native infrastructure project. Contributions
 
 ## Development setup
 
-Install stable Rust 1.90 or newer with Rustfmt and Clippy. Build and test without credentials or external services:
+Install stable Rust 1.90 or newer with Rustfmt and Clippy (see `rust-toolchain.toml`). Clone `https://github.com/badasync/agentkernel.git` and build/test without credentials or external services:
 
 ```bash
 cargo build --workspace --locked
 cargo test --workspace --locked
-./target/debug/agent-kernel --db ./demo.redb demo
+cargo +1.90.0 test --workspace --locked
+cargo run --locked -p ak-cli -- --db ./demo.redb demo
 ```
+
+Package `ak-cli` builds the `agent-kernel` binary. See [docs/architecture.md](docs/architecture.md), [docs/adr/](docs/adr/), and [docs/devops.md](docs/devops.md) before making design changes.
 
 Before submitting a change, run:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo deny check
+cargo deny --locked check
+cargo audit --deny warnings
 ```
 
-Install `cargo-deny` and `cargo-audit` with the versions pinned in CI when checking supply-chain changes. Default tests must remain offline and use mocks.
+CI pins `cargo-audit 0.23.0` and `cargo-deny 0.22.3` (see [.github/workflows/ci.yml](.github/workflows/ci.yml) and [docs/devops.md](docs/devops.md)). Default tests must remain offline and use mocks.
 
 ## Design and compatibility
 

@@ -39,7 +39,7 @@ Without `--db`, the store is `events.redb` under the platform data directory:
 - macOS: `$HOME/Library/Application Support/Agent Kernel`.
 - Windows: `%LOCALAPPDATA%\Agent Kernel`.
 
-Set `AGENT_KERNEL_DATA_DIR` to override that directory. Keep the same database selection for follow-up commands. On Unix, newly created store directories and database files use user-only permissions. The demo writes to the selected store so its history remains available after the process exits.
+Set `AGENT_KERNEL_DATA_DIR` to override that directory. `$XDG_DATA_HOME` must be an absolute path; if no platform directory variable is set, the store falls back to `.agent-kernel/events.redb`. Keep the same database selection for follow-up commands. On Unix, newly created store directories and database files use user-only permissions. The demo writes to the selected store so its history remains available after the process exits.
 
 ## Replay is not resume
 
@@ -81,7 +81,7 @@ RunStarted → ModelRequested → ModelResponded → ToolProposed
 → ToolStarted → ToolCompleted → CheckpointSaved → RunCompleted
 ```
 
-The digest is SHA-256 over the canonical `serde_json::to_vec` representation of the redacted payload, prefixed with `sha256:`. It detects payload corruption; it is not a keyed authenticity mechanism and does not cover envelope metadata.
+The digest is SHA-256 over the deterministic `serde_json::to_vec` representation (not RFC 8785 JCS) of the redacted payload, prefixed with `sha256:`. It detects payload corruption; it is not a keyed authenticity mechanism and does not cover envelope metadata.
 
 ## Security and data handling
 
@@ -93,15 +93,16 @@ There is no external tool executor or unrestricted shell command. Model and tool
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo deny check
+cargo audit --deny warnings
+cargo deny --locked check
 ```
 
-CI defines stable and MSRV tests on Linux, macOS, and Windows, plus audit and license/source policy gates. Tag-triggered release verification builds binaries, SBOMs, checksums, and provenance attestations without publishing packages or releases. See [docs/devops.md](docs/devops.md).
+CI defines stable and MSRV tests on Linux, macOS, and Windows, plus `cargo-audit` and `cargo-deny` policy gates. Tag-triggered release verification builds binaries, SBOMs, checksums, and provenance attestations without publishing packages or releases. See [docs/devops.md](docs/devops.md).
 
 ## Project status and naming
 
-The project is unreleased. Mission 01 is **`CONDITIONALLY VERIFIED`** locally (see [report](docs/reports/MISSION-01-REPORT.md), [verification](docs/reports/MISSION-01-VERIFICATION.md), [security review](docs/reports/MISSION-01-SECURITY-REVIEW.md), and [Mission 02 proposal](docs/reports/MISSION-02-PROPOSAL.md)). The `agent-kernel` crate name is occupied on crates.io (`creeper-scr/agent-kernel`, HTTP `200` confirmed on 2026-12-31). The `ak-core`, `ak-store`, `ak-runtime`, and `ak-cli` endpoints and the proposed GitHub repository URL returned `404` during the check; these checks do not reserve names. **Agent Kernel** remains the project brand; confirm crate and org names again before publication.
+The project is unreleased. Official repository: `https://github.com/badasync/agentkernel`. Mission 01 is **`CONDITIONALLY VERIFIED`** (see [report](docs/reports/MISSION-01-REPORT.md), [verification](docs/reports/MISSION-01-VERIFICATION.md), [security review](docs/reports/MISSION-01-SECURITY-REVIEW.md), and [Mission 02 proposal](docs/reports/MISSION-02-PROPOSAL.md)). The `agent-kernel` crate name is occupied on crates.io (`creeper-scr/agent-kernel`, HTTP `200` confirmed on 2026-12-31). The `ak-core`, `ak-store`, `ak-runtime`, and `ak-cli` endpoints and the formerly proposed `github.com/agent-kernel/agent-kernel` URL returned `404` during the check; these checks do not reserve names. **Agent Kernel** remains the project brand; confirm crate names again before any publication.
 
-Licensed under either `MIT` or `Apache-2.0`, at your option. Contributions are accepted under the same dual license. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [ROADMAP.md](ROADMAP.md), and [CHANGELOG.md](CHANGELOG.md).
+Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Contributions are accepted under the same dual license. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [ROADMAP.md](ROADMAP.md), and [CHANGELOG.md](CHANGELOG.md).
