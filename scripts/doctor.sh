@@ -26,7 +26,7 @@ check_cmd rustup "rustup" || missing_required=1
 check_cmd git "git" || missing_required=1
 
 if command -v rustup >/dev/null 2>&1; then
-  if rustup toolchain list | grep -q '^1\.90\.0'; then
+  if grep -q '^1\.90\.0' < <(rustup toolchain list); then
     printf "[OK]      %-16s installed\n" "MSRV 1.90.0"
   else
     printf "[OPT]     %-16s not installed (optional: rustup toolchain install 1.90.0)\n" "MSRV 1.90.0"
@@ -35,6 +35,7 @@ fi
 
 check_cmd cargo-deny "cargo-deny" || true
 check_cmd cargo-audit "cargo-audit" || true
+check_cmd jq "jq (M2 demos)" || true
 check_cmd gh "gh CLI" || true
 
 if [[ "$missing_required" -ne 0 ]]; then
