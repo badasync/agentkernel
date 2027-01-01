@@ -27,10 +27,11 @@ const MAX_ROW_BYTES: usize = 1024;
 pub(crate) struct Queue {
     pub(super) checkpoints: BTreeMap<ak_core::CheckpointId, (RunId, u64, [u8; 32])>,
     pub(crate) keys: BTreeMap<ak_core::IdempotencyKey, TaskId>,
-    current: BTreeMap<WorkflowId, RunId>,
+    pub(crate) current: BTreeMap<WorkflowId, RunId>,
     attempts: BTreeSet<ak_core::AttemptId>,
     runs: BTreeMap<RunId, ExecutionProjection>,
     events: BTreeSet<EventId>,
+    outstanding: BTreeSet<TaskId>,
     owners: BTreeMap<TaskId, RunId>,
     ready: VecDeque<TaskId>,
 }
@@ -139,9 +140,6 @@ impl Queue {
             root_run_id,
         } = event.payload
         {
-            if self.runs.len() >= TASK_CAPACITY {
-                return Err(StoreError::QueueFull);
-            }
             if self.runs.contains_key(&id)
                 || self.current.get(&workflow_id).copied() != parent_run_id
             {
@@ -162,6 +160,12 @@ impl Queue {
         }
         let run = self.runs.get_mut(&id).ok_or_else(damaged)?;
         run.apply(event)?;
+        for task in run
+            .tasks()
+            .filter(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
+        {
+            self.outstanding.remove(&task.task_id);
+        }
         match event.payload {
             Payload::RunStarted {} => {}
             Payload::LeaseRenewed { .. } => {}
@@ -205,9 +209,10 @@ impl Queue {
                 {
                     return Err(StoreError::IdentityConflict);
                 }
-                if self.owners.len() >= TASK_CAPACITY {
+                if self.outstanding.len() >= TASK_CAPACITY {
                     return Err(StoreError::QueueFull);
                 }
+                self.outstanding.insert(task_id);
                 if self.owners.insert(task_id, id).is_some() {
                     return Err(StoreError::IdentityConflict);
                 }
@@ -347,12 +352,16 @@ impl RedbEventStore {
             if let Some(task) = queue.task(task_id) {
                 if (task.workflow_id, task.run_id, task.action_id)
                     == (workflow_id, run_id, action_id)
+                    && queue
+                        .run(run_id)
+                        .and_then(|r| r.action(task_id))
+                        .is_some_and(|a| a.input == Default::default())
                 {
                     return Ok(task);
                 }
                 return Err(StoreError::IdentityConflict);
             }
-            if queue.owners.len() >= TASK_CAPACITY {
+            if queue.outstanding.len() >= TASK_CAPACITY {
                 return Err(StoreError::QueueFull);
             }
             let now = self.now();

@@ -27,6 +27,15 @@ fn concurrent_duplicates_converge_and_conflicting_inputs_fail_across_continuatio
         }
         first
     });
+    assert!(db.submit_task(w, r, task.task_id, a).is_err());
+    assert!(
+        db.submit_action(w, RunId::new(), Some(r), a, input)
+            .is_err()
+    );
+    assert!(
+        db.submit_action(w, RunId::new(), Some(RunId::new()), a, input)
+            .is_err()
+    );
     let next = RunId::new();
     let b = ActionId::new();
     assert!(db.submit_action(w, next, Some(r), b, input).is_err());
@@ -90,7 +99,7 @@ fn unknown_outcomes_and_incomplete_attempts_never_dispatch_twice() {
                 .unwrap();
         }
         drop(db);
-        let db = RedbEventStore::open(&path).unwrap();
+        let db = RedbEventStore::open_with_clock(&path, move || l.expires_at).unwrap();
         let found = db.submit_action(w, r, None, a, input).unwrap();
         assert_eq!(
             found.state,

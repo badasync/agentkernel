@@ -36,6 +36,20 @@ impl RedbEventStore {
             {
                 return Err(StoreError::IdentityConflict);
             }
+            if q.run(run).is_none() {
+                let uuid = run.as_uuid();
+                if uuid.get_version_num() != 4
+                    || (uuid.as_bytes()[8] & 0xc0) != 0x80
+                    || q.current.get(&workflow).copied() != parent
+                    || parent.is_some_and(|p| {
+                        !q.run(p).is_some_and(|r| {
+                            r.state() == ak_core::execution::ExecutionState::Completed
+                        })
+                    })
+                {
+                    return Err(StoreError::IdentityConflict);
+                }
+            }
             if let Some(&id) = q.keys.get(&key(workflow, action)) {
                 let task = q.task(id).ok_or(StoreError::IdentityConflict)?;
                 let record = q
