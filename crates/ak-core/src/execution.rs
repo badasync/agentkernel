@@ -194,6 +194,10 @@ pub enum ExecutionPayload {
         task_id: TaskId,
         action_id: ActionId,
     },
+    RunTaskClaimed {
+        task_id: TaskId,
+        lease: Lease,
+    },
     TaskClaimed {
         task_id: TaskId,
         lease: Lease,
@@ -328,7 +332,8 @@ impl ExecutionEvent {
             {
                 return Err(ExecutionError::Identity);
             }
-            ExecutionPayload::TaskClaimed { task_id, lease } => {
+            ExecutionPayload::RunTaskClaimed { task_id, lease }
+            | ExecutionPayload::TaskClaimed { task_id, lease } => {
                 if !valid_id(task_id.as_uuid())
                     || !valid_id(lease.worker_id.as_uuid())
                     || !valid_id(lease.lease_token.as_uuid())
@@ -645,7 +650,11 @@ impl ExecutionProjection {
         if overdue
             && matches!(
                 event.payload,
-                TaskClaimed { .. } | ActionStarted { .. } | LeaseExpired { .. } | RetryDue { .. }
+                RunTaskClaimed { .. }
+                    | TaskClaimed { .. }
+                    | ActionStarted { .. }
+                    | LeaseExpired { .. }
+                    | RetryDue { .. }
             )
         {
             return Err(ExecutionError::Transition);
@@ -903,7 +912,7 @@ impl ExecutionProjection {
                 };
                 self.state
             }
-            (Running, TaskClaimed { task_id, lease }) => {
+            (Running, RunTaskClaimed { task_id, lease } | TaskClaimed { task_id, lease }) => {
                 let next = self.next_fence(task_id)?;
                 let task = self
                     .tasks
