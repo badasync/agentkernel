@@ -62,10 +62,11 @@ security review of filesystem containment, redirects, endpoint allowlists,
 credential scope and isolation before admitting any live capability.
 
 Record allow, deny or approval-required with the policy version and reason.
-An approval must bind an authenticated operator, workflow, logical action,
-tool version, canonical parameters, destination, spending ceiling, expiry and
-policy revision. Show the precise effect to the operator. A change invalidates
-the grant. Recheck policy and cancellation under the writer and consume the
+An approval must bind the requesting principal, authenticated operator,
+workflow ID, run ID, logical action ID, tool version, normalized argument
+digest, destination, spending ceiling, expiry and policy revision.
+Show the precise effect to the operator. A change invalidates the grant.
+Recheck policy and cancellation under the writer and consume the
 grant with durable dispatch intent. A stale worker cannot consume another grant.
 A lost result leaves an unresolved attempt. Do not infer that the external
 effect failed. Record the operator's decision and supporting reference before
@@ -80,6 +81,8 @@ continuing. Redact and bound tool output before adding it to history or context.
 - Test scripted streams split at every byte boundary, malformed tool arguments,
   missing terminal frames, concurrent reservations, duplicate billing updates,
   clock shifts, cooldowns, cancellations, stale grants and policy changes.
+  Verify that a child run rejects an unused parent approval for the same
+  action and that changing one argument invalidates an otherwise valid grant.
 - Kill subprocesses before and after reservation, dispatch, approval consumption
   and settlement. Verify that restart cannot reset a cap or reuse authority.
 - Require independent security review and the existing platform matrix.
