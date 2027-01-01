@@ -131,7 +131,9 @@ Flight recorder appends reuse the last verified projection if the run and head m
 
 ## Execution journal (v2)
 
-The first task submission atomically advances the store to version 2 and creates the ordered journal. Older binaries reject this format. The current CLI still reads v1 flight recorder runs. Its commands do not dispatch or inspect queued work.
+The first task submission atomically advances the store to version 2 and creates the ordered journal. Older binaries reject this format. The [CLI](../crates/ak-cli/README.md) reads both schemas. Plain list and export retain v1 semantics. Use `list --durable` to discover v2 runs.
+
+The runtime drives local mock attempts through a synchronous adapter. Recovery can advance deadlines and promote work across the database. Global claims select the oldest eligible task. Targeted resume records a separate `RunTaskClaimed` event and selects the oldest eligible task in that run. Both paths revalidate FIFO order on open. The worker commits a start before evaluating input. A successful outcome, optional snapshot and settlement commit together. A retry decision commits before the optional scheduler snapshot. At snapshot capacity the journal remains authoritative and execution can continue while journal space remains.
 
 - **Queue.** The journal admits 65,536 rows of up to 1 KiB each. Opening the store rebuilds FIFO order and per-run projections from committed events. The database admits 256 outstanding tasks including leased tasks. Repeating the same task identity returns its current state. Action admission binds typed mock inputs to workflow-scoped keys. Settlement frees outstanding capacity while retaining the identity. See [ADR 0011](adr/0011-action-identity.md).
 - **Claim.** On its first claim the oldest ready task receives a worker ID, fresh lease token, fencing token 1 and 30-second expiry in one transaction. Expiry alone never requeues work. The scheduler can reclaim expired unstarted leases. Claims increment the fence and renewals that extend expiry invalidate the prior credential. Worker snapshots check ownership under the writer. New claims stop at 16 concurrent leases. See [ADR 0010](adr/0010-worker-fencing.md).
@@ -209,6 +211,6 @@ ADRs [0001](adr/0001-workspace-and-runtime.md), [0002](adr/0002-event-schema-and
 - Storage is unencrypted. Unix permissions protect newly created paths only within the host account model; symlink and path-replacement races remain. Windows ACL behavior depends on the containing profile.
 - Exact-value redaction misses unregistered, encoded, transformed, split, and derived secrets. Low-level storage callers must supply already-redacted envelopes.
 - Payload hashes and redb checksums are not keyed tamper-evidence. Backup tooling, retention, compaction, streaming export and restored-backup tests remain open.
-- The store recovers expired local work and reconciles ambiguous outcomes by attempt ID. See [ADR 0013](adr/0013-recovery.md). See [ADR 0014](adr/0014-cancellation.md) for cancellation and late outcomes. Subprocess crash tests and the durable CLI remain pending.
+- The store recovers expired local work and reconciles ambiguous outcomes by attempt ID. See [ADR 0013](adr/0013-recovery.md). See [ADR 0014](adr/0014-cancellation.md) for cancellation and late outcomes. The CLI runs no persistent background worker.
 - No live provider, policy engine, external tool, sandbox, SDK, MCP integration, terminal UI, multi-agent orchestration, benchmark result, or production readiness claim exists.
 - [ADR 0006](adr/0006-durable-execution-architecture.md) defines the target architecture. See the [task graph](engineering/TASK-GRAPH.md) for pending execution work and the [roadmap](../ROADMAP.md) for later milestones.
