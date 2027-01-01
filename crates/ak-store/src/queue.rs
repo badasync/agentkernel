@@ -41,6 +41,10 @@ fn damaged() -> StoreError {
 }
 
 impl Queue {
+    pub(super) fn snapshot_capacity(&self) -> bool {
+        self.checkpoints.len() < 256 && self.events.len() + 2 <= MAX_ROWS
+    }
+
     pub(crate) fn run(&self, id: RunId) -> Option<&ExecutionProjection> {
         self.runs.get(&id)
     }

@@ -59,7 +59,18 @@ impl RedbEventStore {
         })
     }
 
-    fn commit_checkpoint(
+    /// Optional runtime snapshot. Leave one journal row for settlement.
+    pub fn try_save_checkpoint(&self, run: RunId) -> Result<Option<CheckpointId>, StoreError> {
+        self.execution_update(|tx, q| {
+            if !q.snapshot_capacity() {
+                return Ok(None);
+            }
+            self.commit_checkpoint(tx, q, run, None, self.now())
+                .map(Some)
+        })
+    }
+
+    pub(super) fn commit_checkpoint(
         &self,
         tx: &redb::WriteTransaction,
         queue: &mut super::queue::Queue,
