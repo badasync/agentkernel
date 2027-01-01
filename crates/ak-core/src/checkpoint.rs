@@ -39,6 +39,7 @@ impl ExecutionProjection {
     pub fn snapshot(&self, id: CheckpointId) -> CheckpointSnapshot {
         let pending_actions = self
             .tasks()
+            .filter(|t| t.state != TaskState::Completed)
             .map(|task| (task.action_id, (task.task_id, task.state)))
             .collect();
         CheckpointSnapshot {
@@ -48,7 +49,10 @@ impl ExecutionProjection {
             run_id: self.run_id(),
             last_committed_sequence: self.event_count() as u64,
             cursor: self.last_event_id(),
-            completed_actions: BTreeMap::new(),
+            completed_actions: self
+                .tasks()
+                .filter_map(|t| Some((t.action_id, self.action(t.task_id)?.completion?)))
+                .collect(),
             pending_actions,
             remaining_budget: ExecutionBudget {
                 remaining_steps: MAX_RUN_STEPS.saturating_sub(self.tasks().len()) as u64,
