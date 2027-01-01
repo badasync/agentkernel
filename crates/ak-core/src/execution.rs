@@ -122,6 +122,7 @@ pub enum TaskState {
     Completed,
     Failed,
     Ambiguous,
+    Cancelled,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -168,6 +169,16 @@ pub enum ExecutionPayload {
         input: MockAction,
         fingerprint: [u8; 32],
     },
+    OutcomeUnknown {
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+    },
+    Reconciled {
+        task_id: TaskId,
+        attempt: AttemptId,
+        resolution: crate::action::Resolution,
+    },
     ActionStarted {
         task_id: TaskId,
         lease: Lease,
@@ -205,6 +216,14 @@ pub enum ExecutionPayload {
         snapshot_digest: [u8; 32],
     },
     CancellationRequested {},
+    CancellationAcknowledged {
+        task_id: TaskId,
+        lease: Lease,
+    },
+    CancellationExpired {
+        task_id: TaskId,
+        lease: Lease,
+    },
     RunSuspended {},
     RunReconciled {},
     RunCompleted {},
@@ -478,7 +497,9 @@ impl ExecutionProjection {
         let failure = match report.cause {
             RetryCause::Failed(f) if self.owns(task_id, report.lease, now) => f,
             RetryCause::Interrupted
-                if !record.input.non_idempotent && now >= report.lease.expires_at =>
+                if self.state == ExecutionState::Running
+                    && !record.input.non_idempotent
+                    && now >= report.lease.expires_at =>
             {
                 Failure::Retryable {
                     retry_after_ms: None,
@@ -486,6 +507,13 @@ impl ExecutionProjection {
             }
             _ => return Err(ExecutionError::Transition),
         };
+        if self.state == ExecutionState::Cancelling {
+            use crate::retry::StopReason;
+            return Ok(Decision::Stop(match failure {
+                Failure::Permanent => StopReason::Permanent,
+                Failure::Retryable { .. } => StopReason::CancellationRequested,
+            }));
+        }
         let policy = self.retry_config.map(|c| c.policy).unwrap_or_default();
         Ok(policy.decide(
             failure,
@@ -497,16 +525,25 @@ impl ExecutionProjection {
         )?)
     }
 
+    pub fn awaiting_reconciliation(&self) -> bool {
+        self.tasks().any(|t| t.state == TaskState::Ambiguous)
+    }
+
     pub fn settlement(&self) -> Option<ExecutionPayload> {
         if self.tasks.is_empty()
-            || !self
-                .tasks()
-                .all(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
+            || !self.tasks().all(|t| {
+                matches!(
+                    t.state,
+                    TaskState::Completed | TaskState::Failed | TaskState::Cancelled
+                )
+            })
         {
             return None;
         }
         Some(if self.tasks().any(|t| t.state == TaskState::Failed) {
             ExecutionPayload::RunFailed {}
+        } else if self.tasks().any(|t| t.state == TaskState::Cancelled) {
+            ExecutionPayload::RunCancelled {}
         } else {
             ExecutionPayload::RunCompleted {}
         })
@@ -592,7 +629,6 @@ impl ExecutionProjection {
                 RunCompleted {}
                     | RunFailed {}
                     | RunCancelled {}
-                    | CancellationRequested {}
                     | RunSuspended {}
                     | RunReconciled {}
             )
@@ -616,6 +652,73 @@ impl ExecutionProjection {
         }
         let next = match (self.state, event.payload) {
             (
+                Running | Cancelling,
+                OutcomeUnknown {
+                    task_id,
+                    lease,
+                    attempt,
+                },
+            ) => {
+                let action = self.action(task_id).ok_or(ExecutionError::Transition)?;
+                let t = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if t.state != TaskState::InFlight(lease)
+                    || !action.input.non_idempotent
+                    || action.latest != Some(attempt)
+                    || event.timestamp_utc < lease.expires_at
+                {
+                    return Err(ExecutionError::Transition);
+                }
+                t.state = TaskState::Ambiguous;
+                self.state
+            }
+            (
+                Running | Cancelling,
+                Reconciled {
+                    task_id,
+                    attempt,
+                    resolution,
+                },
+            ) => {
+                use crate::action::Resolution;
+                let action = self
+                    .actions
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                let t = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if t.state != TaskState::Ambiguous || action.latest != Some(attempt) {
+                    return Err(ExecutionError::Transition);
+                }
+                t.state = match resolution {
+                    Resolution::Completed => {
+                        action.completion = Some(event.event_id);
+                        TaskState::Completed
+                    }
+                    Resolution::Failed => TaskState::Failed,
+                    Resolution::Retry => {
+                        if self.state == Cancelling
+                            || overdue
+                            || self
+                                .retry_config
+                                .is_none_or(|c| action.attempts >= c.policy.max_attempts)
+                        {
+                            return Err(ExecutionError::Transition);
+                        }
+                        self.remaining_retries = self
+                            .remaining_retries
+                            .checked_sub(1)
+                            .ok_or(ExecutionError::Transition)?;
+                        TaskState::Queued
+                    }
+                };
+                self.state
+            }
+            (
                 Running,
                 RetryConfigured {
                     config,
@@ -632,7 +735,7 @@ impl ExecutionProjection {
                 Running
             }
             (
-                Running,
+                Running | Cancelling,
                 RetryDecided {
                     task_id,
                     report,
@@ -657,7 +760,7 @@ impl ExecutionProjection {
                     Decision::Stop(_) => TaskState::Failed,
                     _ => return Err(ExecutionError::Transition),
                 };
-                Running
+                self.state
             }
             (Running, RetryDue { task_id }) => {
                 let task = self
@@ -685,7 +788,7 @@ impl ExecutionProjection {
                 Running
             }
             (
-                Running,
+                Running | Cancelling,
                 WorkerCheckpointSaved {
                     checkpoint_id,
                     last_sequence,
@@ -704,7 +807,7 @@ impl ExecutionProjection {
                 {
                     return Err(ExecutionError::InvalidCheckpoint);
                 }
-                Running
+                self.state
             }
             (
                 Running,
@@ -771,7 +874,7 @@ impl ExecutionProjection {
                 Running
             }
             (
-                Running,
+                Running | Cancelling,
                 ActionFinished {
                     task_id,
                     lease,
@@ -798,7 +901,7 @@ impl ExecutionProjection {
                     Outcome::Failed => TaskState::Failed,
                     Outcome::Ambiguous => TaskState::Ambiguous,
                 };
-                Running
+                self.state
             }
             (Running, TaskClaimed { task_id, lease }) => {
                 let next = self.next_fence(task_id)?;
@@ -856,7 +959,38 @@ impl ExecutionProjection {
             }
             (Created, RunStarted {}) => Running,
             (Created | Cancelling | Suspended, RunCancelled {}) => Cancelled,
-            (Running, CancellationRequested {}) => Cancelling,
+            (Running, CancellationRequested {}) => {
+                for task in self.tasks.values_mut() {
+                    if matches!(
+                        task.state,
+                        TaskState::Queued | TaskState::Leased(_) | TaskState::WaitingRetry(_)
+                    ) {
+                        task.state = TaskState::Cancelled;
+                    }
+                }
+                Cancelling
+            }
+            (
+                Cancelling,
+                CancellationAcknowledged { task_id, lease }
+                | CancellationExpired { task_id, lease },
+            ) => {
+                let expired = event.timestamp_utc >= lease.expires_at;
+                if expired != matches!(event.payload, CancellationExpired { .. })
+                    || (expired && self.action(task_id).is_none_or(|a| a.input.non_idempotent))
+                {
+                    return Err(ExecutionError::Transition);
+                }
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if task.state != TaskState::InFlight(lease) {
+                    return Err(ExecutionError::Transition);
+                }
+                task.state = TaskState::Cancelled;
+                Cancelling
+            }
             (Suspended, CancellationRequested {})
                 if self.cancellation == CancellationState::None =>
             {

@@ -64,6 +64,7 @@ pub enum Decision {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum StopReason {
+    CancellationRequested,
     Permanent,
     AttemptsExhausted,
     BudgetExhausted,

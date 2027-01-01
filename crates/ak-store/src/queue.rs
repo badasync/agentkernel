@@ -18,7 +18,7 @@ use super::{EVENT_IDS, METADATA, RUNS, RedbEventStore, Storage, backend, limit};
 
 pub const MAX_ACTIVE_LEASES: usize = 16;
 pub const TASK_CAPACITY: usize = 256;
-const JOURNAL: TableDefinition<u64, &str> = TableDefinition::new("execution_events");
+pub(crate) const JOURNAL: TableDefinition<u64, &str> = TableDefinition::new("execution_events");
 const HEAD: &str = "execution_head";
 const MAX_ROWS: usize = 65_536;
 const MAX_ROW_BYTES: usize = 1024;
@@ -64,6 +64,14 @@ impl Queue {
             return Err(StoreError::StaleFencingToken);
         }
         Ok(task)
+    }
+
+    fn eligible(&self) -> Option<TaskId> {
+        self.ready.iter().copied().find(|id| {
+            self.task(*id)
+                .and_then(|t| self.run(t.run_id))
+                .is_some_and(|r| !r.awaiting_reconciliation())
+        })
     }
 
     fn leased(&self) -> impl Iterator<Item = (Task, Lease)> + '_ {
@@ -176,19 +184,46 @@ impl Queue {
                 return Err(damaged());
             }
         }
+        if let Payload::TaskClaimed { task_id, .. } = event.payload
+            && self.eligible() != Some(task_id)
+            // Prior schedulers always selected the global head, even when
+            // its sibling had an unknown outcome. Preserve those journals.
+            && self.ready.front() != Some(&task_id)
+        {
+            return Err(damaged());
+        }
         let run = self.runs.get_mut(&id).ok_or_else(damaged)?;
         run.apply(event)?;
-        for task in run
-            .tasks()
-            .filter(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
-        {
+        for task in run.tasks().filter(|t| {
+            matches!(
+                t.state,
+                TaskState::Completed | TaskState::Failed | TaskState::Cancelled
+            )
+        }) {
             self.outstanding.remove(&task.task_id);
         }
         match event.payload {
-            Payload::RunStarted {}
+            Payload::CancellationRequested {} => {
+                self.ready.retain(|id| self.outstanding.contains(id))
+            }
+            Payload::CancellationAcknowledged { .. }
+            | Payload::CancellationExpired { .. }
+            | Payload::RunCancelled {}
+            | Payload::RunStarted {}
             | Payload::RetryConfigured { .. }
             | Payload::RetryDecided { .. } => {}
-            Payload::RetryDue { task_id } => self.ready.push_back(task_id),
+            Payload::OutcomeUnknown { .. }
+            | Payload::Reconciled {
+                resolution:
+                    ak_core::action::Resolution::Completed | ak_core::action::Resolution::Failed,
+                ..
+            } => {}
+            Payload::Reconciled {
+                task_id,
+                resolution: ak_core::action::Resolution::Retry,
+                ..
+            }
+            | Payload::RetryDue { task_id } => self.ready.push_back(task_id),
             Payload::DeadlineExceeded { task_id } => self.ready.retain(|&id| id != task_id),
             Payload::LeaseRenewed { .. } => {}
             Payload::LeaseExpired { task_id, .. } => self.ready.push_back(task_id),
@@ -241,9 +276,7 @@ impl Queue {
                 self.ready.push_back(task_id);
             }
             Payload::TaskClaimed { task_id, .. } => {
-                if self.ready.pop_front() != Some(task_id) {
-                    return Err(damaged());
-                }
+                self.ready.retain(|&id| id != task_id);
             }
             _ => return Err(damaged()),
         }
@@ -275,6 +308,19 @@ impl Queue {
         payload: Payload,
     ) -> Result<(), StoreError> {
         let run = self.run(id);
+        // Dispatch policy is enforced at admission. Historical v2 journals
+        // allowed sibling work while an outcome was unresolved.
+        if run.is_some_and(ExecutionProjection::awaiting_reconciliation)
+            && matches!(
+                payload,
+                Payload::TaskClaimed { .. }
+                    | Payload::ActionStarted { .. }
+                    | Payload::ActionProposed { .. }
+                    | Payload::TaskQueued { .. }
+            )
+        {
+            return Err(ak_core::execution::ExecutionError::Transition.into());
+        }
         let sequence = run.map_or(1, |r| r.event_count() as u64 + 1);
         let event = ExecutionEvent::new(
             EventId::new(),
@@ -481,7 +527,7 @@ impl RedbEventStore {
         self.execution_update(|tx, queue| {
             let now = self.now();
             queue.expire_deadlines(tx, now)?;
-            let Some(&task_id) = queue.ready.front() else {
+            let Some(task_id) = queue.eligible() else {
                 return Ok(None);
             };
             if queue.leased().take(MAX_ACTIVE_LEASES).count() >= MAX_ACTIVE_LEASES {
