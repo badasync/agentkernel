@@ -4,9 +4,9 @@ use super::{RedbEventStore, backend};
 use ak_core::{
     CheckpointId, RunId, StoreError, checkpoint::CheckpointSnapshot, execution::ExecutionPayload,
 };
+use ak_core::{TaskId, execution::Lease};
 use redb::ReadableTable;
 use redb::{ReadTransaction, TableDefinition, TableError};
-use time::OffsetDateTime;
 
 const SNAPSHOTS: TableDefinition<&str, &[u8]> = TableDefinition::new("execution_checkpoints");
 
@@ -43,37 +43,65 @@ impl RedbEventStore {
     /// Scheduler snapshot of committed data only. Workers cannot supply state.
     pub fn save_checkpoint(&self, run_id: RunId) -> Result<CheckpointId, StoreError> {
         self.execution_update(|tx, queue| {
-            let checkpoint_id = CheckpointId::new();
-            let snapshot = queue
-                .run(run_id)
-                .ok_or(StoreError::RunNotFound(run_id))?
-                .snapshot(checkpoint_id);
-            let bytes = snapshot.encode()?;
-            if tx
-                .open_table(SNAPSHOTS)
-                .map_err(backend)?
-                .insert(checkpoint_id.to_string().as_str(), bytes.as_slice())
-                .map_err(backend)?
-                .is_some()
-            {
-                return Err(StoreError::IdentityConflict);
-            }
-            queue.append(
-                tx,
-                run_id,
-                OffsetDateTime::now_utc(),
-                ExecutionPayload::CheckpointSaved {
-                    checkpoint_id,
-                    last_sequence: snapshot.last_committed_sequence,
-                    snapshot_digest: snapshot.digest()?,
-                },
-            )?;
-            Ok(checkpoint_id)
+            self.commit_checkpoint(tx, queue, run_id, None, self.now())
         })
     }
-}
 
-impl RedbEventStore {
+    pub fn save_worker_checkpoint(
+        &self,
+        task_id: TaskId,
+        lease: Lease,
+    ) -> Result<CheckpointId, StoreError> {
+        self.execution_update(|tx, queue| {
+            let now = self.now();
+            let task = queue.authorize(task_id, lease, now)?;
+            self.commit_checkpoint(tx, queue, task.run_id, Some((task_id, lease)), now)
+        })
+    }
+
+    fn commit_checkpoint(
+        &self,
+        tx: &redb::WriteTransaction,
+        queue: &mut super::queue::Queue,
+        run_id: RunId,
+        owner: Option<(TaskId, Lease)>,
+        now: time::OffsetDateTime,
+    ) -> Result<CheckpointId, StoreError> {
+        let checkpoint_id = CheckpointId::new();
+        let snapshot = queue
+            .run(run_id)
+            .ok_or(StoreError::RunNotFound(run_id))?
+            .snapshot(checkpoint_id);
+        let bytes = snapshot.encode()?;
+        if tx
+            .open_table(SNAPSHOTS)
+            .map_err(backend)?
+            .insert(checkpoint_id.to_string().as_str(), bytes.as_slice())
+            .map_err(backend)?
+            .is_some()
+        {
+            return Err(StoreError::IdentityConflict);
+        }
+        let last_sequence = snapshot.last_committed_sequence;
+        let snapshot_digest = snapshot.digest()?;
+        let payload = match owner {
+            Some((task_id, lease)) => ExecutionPayload::WorkerCheckpointSaved {
+                task_id,
+                lease,
+                checkpoint_id,
+                last_sequence,
+                snapshot_digest,
+            },
+            None => ExecutionPayload::CheckpointSaved {
+                checkpoint_id,
+                last_sequence,
+                snapshot_digest,
+            },
+        };
+        queue.append(tx, run_id, now, payload)?;
+        Ok(checkpoint_id)
+    }
+
     pub fn checkpoints(&self, run: RunId) -> Result<Vec<(u64, CheckpointId)>, StoreError> {
         let guard = self.queue_lock()?;
         let queue = guard.as_ref().ok_or_else(corrupt)?;

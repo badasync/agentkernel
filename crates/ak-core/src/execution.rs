@@ -15,6 +15,7 @@ use crate::{
 };
 
 pub const EVENT_SCHEMA_VERSION: u16 = 2;
+pub const LEASE_DURATION: time::Duration = time::Duration::seconds(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExecutionError {
@@ -142,6 +143,23 @@ pub enum ExecutionPayload {
         task_id: TaskId,
         lease: Lease,
     },
+    LeaseRenewed {
+        task_id: TaskId,
+        lease: Lease,
+        #[serde(with = "time::serde::rfc3339")]
+        expires_at: OffsetDateTime,
+    },
+    LeaseExpired {
+        task_id: TaskId,
+        lease: Lease,
+    },
+    WorkerCheckpointSaved {
+        task_id: TaskId,
+        lease: Lease,
+        checkpoint_id: crate::CheckpointId,
+        last_sequence: u64,
+        snapshot_digest: [u8; 32],
+    },
     CancellationRequested {},
     RunSuspended {},
     RunReconciled {},
@@ -228,6 +246,7 @@ impl ExecutionEvent {
         }
         match self.payload {
             ExecutionPayload::CheckpointSaved { checkpoint_id, .. }
+            | ExecutionPayload::WorkerCheckpointSaved { checkpoint_id, .. }
                 if !valid_id(checkpoint_id.as_uuid()) =>
             {
                 return Err(ExecutionError::Identity);
@@ -246,7 +265,7 @@ impl ExecutionEvent {
                 }
                 if lease.fencing_token == 0
                     || lease.expires_at.offset() != UtcOffset::UTC
-                    || lease.expires_at <= self.timestamp_utc
+                    || self.timestamp_utc.checked_add(LEASE_DURATION) != Some(lease.expires_at)
                 {
                     return Err(ExecutionError::Transition);
                 }
@@ -312,6 +331,7 @@ pub struct ExecutionProjection {
     cancellation: CancellationState,
     seen: BTreeSet<EventId>,
     tasks: BTreeMap<TaskId, Task>,
+    fences: BTreeMap<TaskId, u64>,
     checkpoints: BTreeSet<crate::CheckpointId>,
     last_event_id: EventId,
     max_events: usize,
@@ -350,6 +370,7 @@ impl ExecutionProjection {
             cancellation: CancellationState::None,
             seen: BTreeSet::from([event.event_id]),
             tasks: BTreeMap::new(),
+            fences: BTreeMap::new(),
             checkpoints: BTreeSet::new(),
             last_event_id: event.event_id,
             max_events,
@@ -361,6 +382,24 @@ impl ExecutionProjection {
     }
     pub fn task(&self, id: TaskId) -> Option<Task> {
         self.tasks.get(&id).copied()
+    }
+
+    pub fn next_fence(&self, task_id: TaskId) -> Result<u64, ExecutionError> {
+        self.fences
+            .get(&task_id)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(ExecutionError::Limit)
+    }
+
+    /// Recheck the authoritative credential, including its current expiry.
+    pub fn owns(&self, task_id: TaskId, lease: Lease, now: OffsetDateTime) -> bool {
+        lease.expires_at.offset() == UtcOffset::UTC
+            && now < lease.expires_at
+            && self
+                .task(task_id)
+                .is_some_and(|t| t.state == TaskState::Leased(lease))
     }
 
     pub fn workflow_id(&self) -> WorkflowId {
@@ -425,15 +464,31 @@ impl ExecutionProjection {
         if !self.tasks.is_empty()
             && !matches!(
                 event.payload,
-                TaskQueued { .. } | TaskClaimed { .. } | CheckpointSaved { .. }
+                TaskQueued { .. }
+                    | TaskClaimed { .. }
+                    | CheckpointSaved { .. }
+                    | WorkerCheckpointSaved { .. }
+                    | LeaseRenewed { .. }
+                    | LeaseExpired { .. }
             )
+        {
+            return Err(ExecutionError::Transition);
+        }
+        if let WorkerCheckpointSaved { task_id, lease, .. } = event.payload
+            && !self.owns(task_id, lease, event.timestamp_utc)
         {
             return Err(ExecutionError::Transition);
         }
         let next = match (self.state, event.payload) {
             (
                 Running,
-                CheckpointSaved {
+                WorkerCheckpointSaved {
+                    checkpoint_id,
+                    last_sequence,
+                    snapshot_digest,
+                    ..
+                }
+                | CheckpointSaved {
                     checkpoint_id,
                     last_sequence,
                     snapshot_digest,
@@ -465,14 +520,52 @@ impl ExecutionProjection {
                 Running
             }
             (Running, TaskClaimed { task_id, lease }) => {
+                let next = self.next_fence(task_id)?;
                 let task = self
                     .tasks
                     .get_mut(&task_id)
                     .ok_or(ExecutionError::Transition)?;
-                if task.state != TaskState::Queued || lease.fencing_token != 1 {
+                if task.state != TaskState::Queued || lease.fencing_token != next {
                     return Err(ExecutionError::Transition);
                 }
+                self.fences.insert(task_id, next);
                 task.state = TaskState::Leased(lease);
+                Running
+            }
+            (
+                Running,
+                LeaseRenewed {
+                    task_id,
+                    lease,
+                    expires_at,
+                },
+            ) if self.owns(task_id, lease, event.timestamp_utc)
+                && expires_at.offset() == UtcOffset::UTC
+                && event.timestamp_utc.checked_add(LEASE_DURATION) == Some(expires_at)
+                && expires_at > lease.expires_at =>
+            {
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                task.state = TaskState::Leased(Lease {
+                    expires_at,
+                    ..lease
+                });
+                Running
+            }
+            (Running, LeaseExpired { task_id, lease })
+                if lease.expires_at.offset() == UtcOffset::UTC
+                    && event.timestamp_utc >= lease.expires_at =>
+            {
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if task.state != TaskState::Leased(lease) {
+                    return Err(ExecutionError::Transition);
+                }
+                task.state = TaskState::Queued;
                 Running
             }
             (Created, RunStarted {}) => Running,

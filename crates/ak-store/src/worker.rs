@@ -1,7 +1,8 @@
 use std::{path::PathBuf, thread};
 
 use ak_core::{
-    ActionId, EventEnvelope, RunId, StoreError, TaskId, WorkerId, WorkflowId, execution::Task,
+    ActionId, EventEnvelope, RunId, StoreError, TaskId, WorkerId, WorkflowId,
+    execution::{Lease, Task},
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -106,6 +107,23 @@ impl StorageWorker {
 
     pub async fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {
         self.submit(move |db| db.claim_task(worker_id)).await
+    }
+
+    pub async fn renew_lease(&self, task_id: TaskId, lease: Lease) -> Result<Lease, StoreError> {
+        self.submit(move |db| db.renew_lease(task_id, lease)).await
+    }
+
+    pub async fn requeue_expired(&self) -> Result<usize, StoreError> {
+        self.submit(|db| db.requeue_expired()).await
+    }
+
+    pub async fn save_worker_checkpoint(
+        &self,
+        task_id: TaskId,
+        lease: Lease,
+    ) -> Result<ak_core::CheckpointId, StoreError> {
+        self.submit(move |db| db.save_worker_checkpoint(task_id, lease))
+            .await
     }
 
     pub async fn task(&self, id: TaskId) -> Result<Option<Task>, StoreError> {
