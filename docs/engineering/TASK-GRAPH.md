@@ -14,7 +14,7 @@
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
 
-All Mission 01 gates are closed. 11 of 13 Mission 02 tasks are implemented.
+All Mission 01 gates are closed. 13 of 13 Mission 02 tasks are implemented.
 
 | Task | Issue | Reference | Delivered scope |
 |---|---|---|---|
@@ -29,6 +29,8 @@ All Mission 01 gates are closed. 11 of 13 Mission 02 tasks are implemented.
 | M2-08 | #19 | [Change](https://github.com/badasync/agentkernel/issues/19) | Recovery and reconciliation |
 | M2-10 | #22 | [Change](https://github.com/badasync/agentkernel/issues/22) | Durable cooperative cancellation |
 | M2-11 | #23 | [Commands](../../crates/ak-cli/README.md) | Mock runtime and durable CLI |
+| M2-12 | #24 | [Process tests](../../crates/ak-store/tests/crashes.rs) | Crash and retry race coverage |
+| M2-13 | #25 | [Demo guide](../../scripts/README.md) | Recovery and cancellation demonstrations |
 
 ```mermaid
 flowchart TD

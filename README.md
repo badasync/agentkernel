@@ -45,6 +45,8 @@ Set `AGENT_KERNEL_DATA_DIR` to override that directory. `$XDG_DATA_HOME` must be
 
 ## Run a durable workflow
 
+Run [the recovery and cancellation demos](scripts/README.md) with Bash and jq to exercise a real process kill, restart, retry and offline replay. See the [benchmark report](docs/reports/MISSION-02-PERFORMANCE.md) for the test environment and results.
+
 Save `{"input":{"value":42}}` as `workflow.json`. Each submission without explicit IDs creates fresh work. Use stable IDs to deduplicate resubmissions.
 
 ```bash

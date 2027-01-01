@@ -6,6 +6,7 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Reproducible subprocess recovery, cancellation demonstrations and a storage benchmark (#24, #25).
 - Local mock execution, targeted resume, status, recovery, reconciliation, cancellation and checkpoint inspection in the CLI (#23).
 - Durable cancellation of queued work and scheduled retries, fenced acknowledgement and safe handling of unresolved outcomes (#22).
 - Restart recovery and attempt-bound reconciliation of unknown outcomes (#19).
