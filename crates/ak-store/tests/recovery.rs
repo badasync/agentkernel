@@ -123,3 +123,71 @@ fn ambiguity_blocks_siblings_but_other_workflows_progress() {
     drop(db);
     RedbEventStore::open(dir.path().join("db")).unwrap();
 }
+
+#[test]
+fn replay_preserves_pre_barrier_sibling_claim() {
+    use ak_core::{
+        EventId,
+        execution::{ExecutionEvent, ExecutionPayload},
+    };
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("db");
+    let db = RedbEventStore::open(&path).unwrap();
+    let (w, r) = (WorkflowId::new(), RunId::new());
+    let submit = || db.submit_action(w, r, None, ActionId::new(), MockAction::default());
+    let first = submit().unwrap();
+    let second = submit().unwrap();
+    let TaskState::Leased(l) = db.claim_task(WorkerId::new()).unwrap().unwrap().state else {
+        panic!()
+    };
+    let attempt = db.start_action(first.task_id, l).unwrap();
+    db.finish_action(
+        first.task_id,
+        l,
+        attempt,
+        ak_core::action::Outcome::Ambiguous,
+    )
+    .unwrap();
+    assert!(submit().is_err());
+    let last = db.execution_events(r).unwrap().pop().unwrap();
+    drop(db);
+    let now = last.timestamp_utc;
+    let event = ExecutionEvent::new(
+        EventId::new(),
+        r,
+        last.sequence + 1,
+        now,
+        Some(last.event_id),
+        ExecutionPayload::TaskClaimed {
+            task_id: second.task_id,
+            lease: ak_core::execution::Lease {
+                worker_id: WorkerId::new(),
+                lease_token: ak_core::LeaseToken::new(),
+                fencing_token: 1,
+                expires_at: now + ak_core::execution::LEASE_DURATION,
+            },
+        },
+    )
+    .unwrap();
+    {
+        let db = redb::Database::open(&path).unwrap();
+        let tx = db.begin_write().unwrap();
+        tx.open_table(redb::TableDefinition::<u64, &str>::new("execution_events"))
+            .unwrap()
+            .insert(
+                event.sequence,
+                serde_json::to_string(&event).unwrap().as_str(),
+            )
+            .unwrap();
+        tx.open_table(redb::TableDefinition::<&str, &str>::new("metadata"))
+            .unwrap()
+            .insert("execution_head", event.sequence.to_string().as_str())
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    let db = RedbEventStore::open(&path).unwrap();
+    let TaskState::Leased(lease) = db.task(second.task_id).unwrap().unwrap().state else {
+        panic!()
+    };
+    assert!(db.start_action(second.task_id, lease).is_err());
+}

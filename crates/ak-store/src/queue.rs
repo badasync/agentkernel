@@ -186,6 +186,9 @@ impl Queue {
         }
         if let Payload::TaskClaimed { task_id, .. } = event.payload
             && self.eligible() != Some(task_id)
+            // Prior schedulers always selected the global head, even when
+            // its sibling had an unknown outcome. Preserve those journals.
+            && self.ready.front() != Some(&task_id)
         {
             return Err(damaged());
         }
@@ -297,6 +300,19 @@ impl Queue {
         payload: Payload,
     ) -> Result<(), StoreError> {
         let run = self.run(id);
+        // Dispatch policy is enforced at admission. Historical v2 journals
+        // allowed sibling work while an outcome was unresolved.
+        if run.is_some_and(ExecutionProjection::awaiting_reconciliation)
+            && matches!(
+                payload,
+                Payload::TaskClaimed { .. }
+                    | Payload::ActionStarted { .. }
+                    | Payload::ActionProposed { .. }
+                    | Payload::TaskQueued { .. }
+            )
+        {
+            return Err(ak_core::execution::ExecutionError::Transition.into());
+        }
         let sequence = run.map_or(1, |r| r.event_count() as u64 + 1);
         let event = ExecutionEvent::new(
             EventId::new(),

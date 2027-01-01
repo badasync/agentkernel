@@ -619,17 +619,6 @@ impl ExecutionProjection {
         {
             return Err(ExecutionError::Transition);
         }
-        if self.awaiting_reconciliation()
-            && matches!(
-                event.payload,
-                TaskClaimed { .. }
-                    | ActionStarted { .. }
-                    | ActionProposed { .. }
-                    | TaskQueued { .. }
-            )
-        {
-            return Err(ExecutionError::Transition);
-        }
         let overdue = self.deadline_reached(event.timestamp_utc);
         if overdue
             && matches!(
