@@ -3,7 +3,7 @@
 mod checkpoint;
 mod limits;
 mod queue;
-pub use queue::TASK_CAPACITY;
+pub use queue::{MAX_ACTIVE_LEASES, TASK_CAPACITY};
 mod worker;
 
 pub use worker::StorageWorker;
@@ -43,10 +43,19 @@ pub struct RedbEventStore {
     hot: Mutex<Option<Prefix>>,
     queue: Mutex<Option<queue::Queue>>,
     storage: Storage,
+    clock: Box<dyn Fn() -> time::OffsetDateTime + Send + Sync>,
 }
 
 impl RedbEventStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        Self::open_with_clock(path, time::OffsetDateTime::now_utc)
+    }
+
+    /// The single store owner selects a trusted clock, never the individual worker.
+    pub fn open_with_clock(
+        path: impl AsRef<Path>,
+        clock: impl Fn() -> time::OffsetDateTime + Send + Sync + 'static,
+    ) -> Result<Self, StoreError> {
         let path = path.as_ref();
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -61,6 +70,7 @@ impl RedbEventStore {
             hot: Mutex::default(),
             queue: Mutex::default(),
             storage: Storage::ReadWrite(database),
+            clock: Box::new(clock),
         };
         store.initialize()?;
         store.verify_all()?;
@@ -76,10 +86,15 @@ impl RedbEventStore {
             hot: Mutex::default(),
             queue: Mutex::default(),
             storage: Storage::ReadOnly(database),
+            clock: Box::new(time::OffsetDateTime::now_utc),
         };
         store.verify_all()?;
         store.verify_queue()?;
         Ok(store)
+    }
+
+    fn now(&self) -> time::OffsetDateTime {
+        (self.clock)().to_offset(time::UtcOffset::UTC)
     }
 
     fn initialize(&self) -> Result<(), StoreError> {

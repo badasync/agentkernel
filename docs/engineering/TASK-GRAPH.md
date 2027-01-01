@@ -14,15 +14,16 @@
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
 
-All Mission 01 gates are closed. Five of 13 Mission 02 tasks have merged.
+All Mission 01 gates are closed. 6 of 13 Mission 02 tasks are implemented.
 
-| Task | Issue | Merged PR | Delivered scope |
+| Task | Issue | Reference | Delivered scope |
 |---|---|---|---|
 | M2-01 | #10 | #33 | Execution architecture |
 | M2-02 | #11 | #35 | Versioned events and execution reducer |
 | M2-03 | #13 | #36 | Bounded storage and blocking worker |
 | M2-04 | #15 | #38 | FIFO submission and atomic first claims |
 | M2-06 | #17 | #39 | Snapshots validated against execution history |
+| M2-05 | #16 | [Change](https://github.com/badasync/agentkernel/issues/16) | Worker fencing and renewal |
 
 ```mermaid
 flowchart TD
@@ -61,7 +62,7 @@ flowchart TD
     M212 --> M213
 ```
 
-### Remaining implementation order
+### Implementation order
 
 Serialize changes to shared reducers and storage contracts. Limit concurrent work to three agents with separate worktrees and non-overlapping files.
 

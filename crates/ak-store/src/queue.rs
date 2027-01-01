@@ -5,16 +5,18 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use ak_core::{
     ActionId, EventId, LeaseToken, RunId, StoreError, TaskId, WorkerId, WorkflowId,
     execution::{
-        ExecutionEvent, ExecutionPayload as Payload, ExecutionProjection, Lease, Task, TaskState,
+        ExecutionEvent, ExecutionPayload as Payload, ExecutionProjection, LEASE_DURATION, Lease,
+        Task, TaskState,
     },
 };
 use redb::{
     Durability, ReadTransaction, ReadableTable, TableDefinition, TableError, WriteTransaction,
 };
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 
 use super::{EVENT_IDS, METADATA, RUNS, RedbEventStore, Storage, backend, limit};
 
+pub const MAX_ACTIVE_LEASES: usize = 16;
 pub const TASK_CAPACITY: usize = 256;
 const JOURNAL: TableDefinition<u64, &str> = TableDefinition::new("execution_events");
 const HEAD: &str = "execution_head";
@@ -41,6 +43,33 @@ impl Queue {
 
     fn task(&self, id: TaskId) -> Option<Task> {
         self.run(*self.owners.get(&id)?)?.task(id)
+    }
+
+    pub(crate) fn authorize(
+        &self,
+        task_id: TaskId,
+        lease: Lease,
+        now: OffsetDateTime,
+    ) -> Result<Task, StoreError> {
+        let task = self.task(task_id).ok_or(StoreError::StaleFencingToken)?;
+        if !self
+            .run(task.run_id)
+            .ok_or_else(damaged)?
+            .owns(task_id, lease, now)
+        {
+            return Err(StoreError::StaleFencingToken);
+        }
+        Ok(task)
+    }
+
+    fn leased(&self) -> impl Iterator<Item = (Task, Lease)> + '_ {
+        self.runs
+            .values()
+            .flat_map(|run| run.tasks())
+            .filter_map(|task| match task.state {
+                TaskState::Leased(lease) => Some((*task, lease)),
+                _ => None,
+            })
     }
 
     fn load(tx: &ReadTransaction) -> Result<Self, StoreError> {
@@ -128,7 +157,15 @@ impl Queue {
         run.apply(event)?;
         match event.payload {
             Payload::RunStarted {} => {}
-            Payload::CheckpointSaved {
+            Payload::LeaseRenewed { .. } => {}
+            Payload::LeaseExpired { task_id, .. } => self.ready.push_back(task_id),
+            Payload::WorkerCheckpointSaved {
+                checkpoint_id,
+                last_sequence,
+                snapshot_digest,
+                ..
+            }
+            | Payload::CheckpointSaved {
                 checkpoint_id,
                 last_sequence,
                 snapshot_digest,
@@ -283,7 +320,7 @@ impl RedbEventStore {
             if queue.owners.len() >= TASK_CAPACITY {
                 return Err(StoreError::QueueFull);
             }
-            let now = OffsetDateTime::now_utc();
+            let now = self.now();
             if let Some(run) = queue.run(run_id) {
                 if run.workflow_id() != workflow_id {
                     return Err(StoreError::IdentityConflict);
@@ -315,23 +352,78 @@ impl RedbEventStore {
         })
     }
 
-    /// Remove the oldest ready entry only when its first lease commits.
-    /// Lease expiry alone never requeues work.
+    /// Renew an active lease using the trusted clock after acquiring the writer.
+    pub fn renew_lease(&self, task_id: TaskId, lease: Lease) -> Result<Lease, StoreError> {
+        self.execution_update(|tx, queue| {
+            let now = self.now();
+            let task = queue.authorize(task_id, lease, now)?;
+            let expires_at = now.checked_add(LEASE_DURATION).ok_or_else(damaged)?;
+            if expires_at <= lease.expires_at {
+                return Ok(lease);
+            }
+            queue.append(
+                tx,
+                task.run_id,
+                now,
+                Payload::LeaseRenewed {
+                    task_id,
+                    lease,
+                    expires_at,
+                },
+            )?;
+            Ok(Lease {
+                expires_at,
+                ..lease
+            })
+        })
+    }
+
+    /// Scheduler-only recovery. No action has started in the Leased state.
+    pub fn requeue_expired(&self) -> Result<usize, StoreError> {
+        self.execution_update(|tx, queue| {
+            let now = self.now();
+            let expired: Vec<_> = queue
+                .leased()
+                .filter(|(_, lease)| now >= lease.expires_at)
+                .collect();
+            for &(task, lease) in &expired {
+                queue.append(
+                    tx,
+                    task.run_id,
+                    now,
+                    Payload::LeaseExpired {
+                        task_id: task.task_id,
+                        lease,
+                    },
+                )?;
+            }
+            Ok(expired.len())
+        })
+    }
+
+    /// Consume the FIFO head only when a lease commits. Scheduler recovery
+    /// releases capacity for abandoned leases.
     pub fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {
         self.execution_update(|tx, queue| {
             let Some(&task_id) = queue.ready.front() else {
                 return Ok(None);
             };
+            if queue.leased().take(MAX_ACTIVE_LEASES).count() >= MAX_ACTIVE_LEASES {
+                return Ok(None);
+            }
             let task = queue.task(task_id).ok_or_else(damaged)?;
             if task.state != TaskState::Queued {
                 return Err(damaged());
             }
-            let now = OffsetDateTime::now_utc();
+            let now = self.now();
             let lease = Lease {
                 worker_id,
                 lease_token: LeaseToken::new(),
-                fencing_token: 1,
-                expires_at: now.checked_add(Duration::seconds(30)).ok_or_else(damaged)?,
+                fencing_token: queue
+                    .run(task.run_id)
+                    .ok_or_else(damaged)?
+                    .next_fence(task_id)?,
+                expires_at: now.checked_add(LEASE_DURATION).ok_or_else(damaged)?,
             };
             queue.append(
                 tx,

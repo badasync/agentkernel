@@ -15,7 +15,7 @@ These instructions govern all human and AI engineering agents working in `badasy
 ## Current Milestone Scope
 
 - **Mission 01 (`VERIFIED`):** Flight Recorder (`ak-core`, `ak-store`, `ak-runtime`, `ak-cli`). See [docs/reports/MISSION-01-REPORT.md](docs/reports/MISSION-01-REPORT.md).
-- **Mission 02 (`IN PROGRESS`):** Durable Execution Engine. The store supports FIFO admission, initial claims and validated checkpoints. See [docs/engineering/TASK-GRAPH.md](docs/engineering/TASK-GRAPH.md).
+- **Mission 02 (`IN PROGRESS`):** Durable Execution Engine. The store supports FIFO admission, renewable fenced leases and validated checkpoints. See [docs/engineering/TASK-GRAPH.md](docs/engineering/TASK-GRAPH.md).
 
 ## Mandatory Issue-to-Merge Workflow
 

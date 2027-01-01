@@ -6,6 +6,7 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Lease renewal, guarded worker checkpoints and monotonic fencing on reclaim (#16).
 - Versioned execution journal and reducer alongside readable v1 flight recorder histories.
 - Bounded append operations, paginated reads, verified projection reuse and a dedicated storage worker.
 - Persistent FIFO task submission and atomic first claims with a 30-second lease.
