@@ -209,6 +209,6 @@ ADRs [0001](adr/0001-workspace-and-runtime.md), [0002](adr/0002-event-schema-and
 - Storage is unencrypted. Unix permissions protect newly created paths only within the host account model; symlink and path-replacement races remain. Windows ACL behavior depends on the containing profile.
 - Exact-value redaction misses unregistered, encoded, transformed, split, and derived secrets. Low-level storage callers must supply already-redacted envelopes.
 - Payload hashes and redb checksums are not keyed tamper-evidence. Backup tooling, retention, compaction, streaming export and restored-backup tests remain open.
-- The store recovers expired local work and reconciles ambiguous outcomes by attempt ID. See [ADR 0013](adr/0013-recovery.md). Subprocess crash tests, cancellation and the durable CLI remain pending.
+- The store recovers expired local work and reconciles ambiguous outcomes by attempt ID. See [ADR 0013](adr/0013-recovery.md). See [ADR 0014](adr/0014-cancellation.md) for cancellation and late outcomes. Subprocess crash tests and the durable CLI remain pending.
 - No live provider, policy engine, external tool, sandbox, SDK, MCP integration, terminal UI, multi-agent orchestration, benchmark result, or production readiness claim exists.
 - [ADR 0006](adr/0006-durable-execution-architecture.md) defines the target architecture. See the [task graph](engineering/TASK-GRAPH.md) for pending execution work and the [roadmap](../ROADMAP.md) for later milestones.

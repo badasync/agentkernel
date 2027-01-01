@@ -10,7 +10,7 @@
 | Milestone | Status | Notes |
 |---|---|---|
 | Mission 01 — Flight Recorder Foundation | `VERIFIED` | [Seven gates closed](../reports/MISSION-01-REPORT.md#final-verification) at the Mission 01 closeout |
-| Mission 02 — Durable Execution Engine | `IN PROGRESS` | 9 of 13 tasks implemented. Next is cooperative cancellation (#22). See [TASK-GRAPH.md](TASK-GRAPH.md) |
+| Mission 02 — Durable Execution Engine | `IN PROGRESS` | 10 of 13 tasks implemented. Next is the runtime CLI (#23). See [TASK-GRAPH.md](TASK-GRAPH.md) |
 
 At `470e600`, `cargo test --workspace --locked` passed 63 tests locally on each of stable Rust and Rust 1.90.0. This baseline covers the five merged tasks. Mission 02 acceptance still requires the remaining implementation, independent review and cross-platform CI.
 

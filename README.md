@@ -15,9 +15,9 @@ Agent Kernel is a local-first, model-agnostic infrastructure project for inspect
 - `demo`, `list`, `inspect`, `replay`, and `export` commands with JSON output options.
 - Offline replay that folds recorded events without model providers, tool executors, network clients, clocks, or random generators.
 
-The `ak-store` library also supports a bounded FIFO queue, renewable fenced leases, workflow-scoped mock action deduplication validated snapshots, persistent retry budgets and recovery of expired attempts. The five CLI commands still operate on flight recorder histories. Their v1 `CheckpointSaved` event is a marker. The store commits each v2 snapshot and its journal event together in one transaction.
+The `ak-store` library also supports a bounded FIFO queue, renewable fenced leases, workflow-scoped mock action deduplication, validated snapshots, persistent retry budgets, cooperative cancellation and recovery of expired attempts. The five CLI commands still operate on flight recorder histories. Their v1 `CheckpointSaved` event is a marker. The store commits each v2 snapshot and its journal event together in one transaction.
 
-Live model providers, external tools, durable resume, cancellation control, approvals, an SDK, MCP, and multi-agent orchestration are roadmap items.
+Live model providers, external tools, durable resume, CLI cancellation control, approvals, an SDK, MCP, and multi-agent orchestration are roadmap items.
 
 ## Quickstart
 
