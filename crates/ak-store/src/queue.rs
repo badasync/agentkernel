@@ -67,13 +67,10 @@ impl Queue {
     }
 
     fn leased(&self) -> impl Iterator<Item = (Task, Lease)> + '_ {
-        self.runs
-            .values()
-            .flat_map(|run| run.tasks())
-            .filter_map(|task| match task.state {
-                TaskState::Leased(lease) | TaskState::InFlight(lease) => Some((*task, lease)),
-                _ => None,
-            })
+        self.active_tasks().filter_map(|task| match task.state {
+            TaskState::Leased(lease) | TaskState::InFlight(lease) => Some((task, lease)),
+            _ => None,
+        })
     }
 
     fn load(tx: &ReadTransaction) -> Result<Self, StoreError> {
@@ -117,7 +114,7 @@ impl Queue {
         }
         if queue.events.is_empty()
             || head.ok_or_else(damaged)?.value() != queue.events.len().to_string()
-            || queue.runs.values().any(|run| run.event_count() < 3)
+            || queue.runs.values().any(|run| run.tasks().len() == 0)
         {
             return Err(damaged());
         }
@@ -158,6 +155,27 @@ impl Queue {
                 .insert(id, ExecutionProjection::start(event, MAX_ROWS)?);
             return Ok(());
         }
+        // Every continuation carries the exact policy and remaining balance
+        // of its completed parent, including zero. Recheck this on reopen.
+        if event.sequence == 3
+            && let Some(parent) = self.run(id).and_then(|r| r.parent_run_id())
+        {
+            let previous = self.run(parent).ok_or_else(damaged)?;
+            let actual = match event.payload {
+                Payload::RetryConfigured {
+                    config,
+                    remaining_retries,
+                } => Some((config, remaining_retries)),
+                _ => None,
+            };
+            if previous
+                .retry_config()
+                .map(|c| (c, previous.remaining_retries()))
+                != actual
+            {
+                return Err(damaged());
+            }
+        }
         let run = self.runs.get_mut(&id).ok_or_else(damaged)?;
         run.apply(event)?;
         for task in run
@@ -167,7 +185,11 @@ impl Queue {
             self.outstanding.remove(&task.task_id);
         }
         match event.payload {
-            Payload::RunStarted {} => {}
+            Payload::RunStarted {}
+            | Payload::RetryConfigured { .. }
+            | Payload::RetryDecided { .. } => {}
+            Payload::RetryDue { task_id } => self.ready.push_back(task_id),
+            Payload::DeadlineExceeded { task_id } => self.ready.retain(|&id| id != task_id),
             Payload::LeaseRenewed { .. } => {}
             Payload::LeaseExpired { task_id, .. } => self.ready.push_back(task_id),
             Payload::WorkerCheckpointSaved {
@@ -226,6 +248,11 @@ impl Queue {
             _ => return Err(damaged()),
         }
         Ok(())
+    }
+
+    /// Snapshot only the bounded active set. No historical task scan.
+    pub(crate) fn active_tasks(&self) -> impl Iterator<Item = Task> + '_ {
+        self.outstanding.iter().filter_map(|id| self.task(*id))
     }
 
     pub(crate) fn settle(
@@ -426,6 +453,7 @@ impl RedbEventStore {
     pub fn requeue_expired(&self) -> Result<usize, StoreError> {
         self.execution_update(|tx, queue| {
             let now = self.now();
+            queue.expire_deadlines(tx, now)?;
             let expired: Vec<_> = queue
                 .leased()
                 .filter(|(task, lease)| {
@@ -451,6 +479,8 @@ impl RedbEventStore {
     /// releases capacity for abandoned leases.
     pub fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {
         self.execution_update(|tx, queue| {
+            let now = self.now();
+            queue.expire_deadlines(tx, now)?;
             let Some(&task_id) = queue.ready.front() else {
                 return Ok(None);
             };
@@ -461,7 +491,6 @@ impl RedbEventStore {
             if task.state != TaskState::Queued {
                 return Err(damaged());
             }
-            let now = self.now();
             let lease = Lease {
                 worker_id,
                 lease_token: LeaseToken::new(),

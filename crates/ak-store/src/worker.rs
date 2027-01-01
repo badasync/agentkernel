@@ -1,8 +1,10 @@
 use std::{path::PathBuf, thread};
 
 use ak_core::{
-    ActionId, EventEnvelope, RunId, StoreError, TaskId, WorkerId, WorkflowId,
+    ActionId, AttemptId, EventEnvelope, RunId, StoreError, TaskId, WorkerId, WorkflowId,
+    action::MockAction,
     execution::{Lease, Task},
+    retry::{Decision, Failure, RetryConfig},
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -103,6 +105,34 @@ impl StorageWorker {
     ) -> Result<Task, StoreError> {
         self.submit(move |db| db.submit_task(workflow_id, run_id, task_id, action_id))
             .await
+    }
+
+    pub async fn submit_with_policy(
+        &self,
+        workflow: WorkflowId,
+        run: RunId,
+        action: ActionId,
+        input: MockAction,
+        config: RetryConfig,
+    ) -> Result<Task, StoreError> {
+        self.submit(move |db| db.submit_with_policy(workflow, run, action, input, config))
+            .await
+    }
+
+    pub async fn fail_action(
+        &self,
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+        failure: Failure,
+        sample: u64,
+    ) -> Result<Decision, StoreError> {
+        self.submit(move |db| db.fail_action(task_id, lease, attempt, failure, sample))
+            .await
+    }
+
+    pub async fn promote_due(&self) -> Result<usize, StoreError> {
+        self.submit(|db| db.promote_due()).await
     }
 
     pub async fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {

@@ -56,9 +56,16 @@ impl ExecutionProjection {
             pending_actions,
             remaining_budget: ExecutionBudget {
                 remaining_steps: MAX_RUN_STEPS.saturating_sub(self.tasks().len()) as u64,
-                remaining_retries: 0,
+                remaining_retries: self.remaining_retries(),
             },
-            retry_states: BTreeMap::new(),
+            retry_states: self
+                .tasks()
+                .filter_map(|t| {
+                    self.retry_config()?;
+                    let count = self.action(t.task_id)?.attempts;
+                    (count != 0).then_some((t.action_id, count))
+                })
+                .collect(),
         }
     }
 }

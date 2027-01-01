@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     AttemptId,
     action::{ActionRecord, MockAction, Outcome},
+    retry::{Decision, Failure, FailureReport, RetryCause, RetryConfig, RetryError},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -23,6 +24,8 @@ pub const LEASE_DURATION: time::Duration = time::Duration::seconds(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExecutionError {
+    #[error(transparent)]
+    Retry(#[from] RetryError),
     #[error("checkpoint does not describe the current event prefix")]
     InvalidCheckpoint,
     #[error(transparent)]
@@ -115,6 +118,7 @@ pub enum TaskState {
     Queued,
     Leased(Lease),
     InFlight(Lease),
+    WaitingRetry(#[serde(with = "time::serde::rfc3339")] OffsetDateTime),
     Completed,
     Failed,
     Ambiguous,
@@ -138,6 +142,21 @@ pub enum ExecutionPayload {
         parent_run_id: Option<RunId>,
     },
     RunStarted {},
+    RetryConfigured {
+        config: RetryConfig,
+        remaining_retries: u32,
+    },
+    RetryDecided {
+        task_id: TaskId,
+        report: FailureReport,
+        decision: Decision,
+    },
+    RetryDue {
+        task_id: TaskId,
+    },
+    DeadlineExceeded {
+        task_id: TaskId,
+    },
     CheckpointSaved {
         checkpoint_id: crate::CheckpointId,
         last_sequence: u64,
@@ -368,6 +387,8 @@ pub struct ExecutionProjection {
     actions: BTreeMap<TaskId, ActionRecord>,
     attempts: BTreeSet<AttemptId>,
     fences: BTreeMap<TaskId, u64>,
+    retry_config: Option<RetryConfig>,
+    remaining_retries: u32,
     checkpoints: BTreeSet<crate::CheckpointId>,
     last_event_id: EventId,
     max_events: usize,
@@ -409,6 +430,8 @@ impl ExecutionProjection {
             actions: BTreeMap::new(),
             attempts: BTreeSet::new(),
             fences: BTreeMap::new(),
+            retry_config: None,
+            remaining_retries: 0,
             checkpoints: BTreeSet::new(),
             last_event_id: event.event_id,
             max_events,
@@ -425,6 +448,55 @@ impl ExecutionProjection {
     pub fn action(&self, id: TaskId) -> Option<ActionRecord> {
         self.actions.get(&id).copied()
     }
+    pub fn retry_config(&self) -> Option<RetryConfig> {
+        self.retry_config
+    }
+    pub fn remaining_retries(&self) -> u32 {
+        self.remaining_retries
+    }
+    pub fn deadline_reached(&self, now: OffsetDateTime) -> bool {
+        self.retry_config
+            .and_then(|c| c.deadline_utc)
+            .is_some_and(|d| now >= d)
+    }
+
+    /// Recompute the decision for the exact in-flight attempt. The replay path
+    /// checks the recorded decision against these same inputs.
+    pub fn failure_decision(
+        &self,
+        task_id: TaskId,
+        now: OffsetDateTime,
+        report: FailureReport,
+    ) -> Result<Decision, ExecutionError> {
+        let record = self.action(task_id).ok_or(ExecutionError::Transition)?;
+        if self.task(task_id).map(|t| t.state) != Some(TaskState::InFlight(report.lease))
+            || record.latest != Some(report.attempt)
+            || report.lease.expires_at.offset() != UtcOffset::UTC
+        {
+            return Err(ExecutionError::Transition);
+        }
+        let failure = match report.cause {
+            RetryCause::Failed(f) if self.owns(task_id, report.lease, now) => f,
+            RetryCause::Interrupted
+                if !record.input.non_idempotent && now >= report.lease.expires_at =>
+            {
+                Failure::Retryable {
+                    retry_after_ms: None,
+                }
+            }
+            _ => return Err(ExecutionError::Transition),
+        };
+        let policy = self.retry_config.map(|c| c.policy).unwrap_or_default();
+        Ok(policy.decide(
+            failure,
+            record.attempts,
+            self.remaining_retries,
+            now,
+            self.retry_config.and_then(|c| c.deadline_utc),
+            report.sample,
+        )?)
+    }
+
     pub fn settlement(&self) -> Option<ExecutionPayload> {
         if self.tasks.is_empty()
             || !self
@@ -533,7 +605,85 @@ impl ExecutionProjection {
         {
             return Err(ExecutionError::Transition);
         }
+        let overdue = self.deadline_reached(event.timestamp_utc);
+        if overdue
+            && matches!(
+                event.payload,
+                TaskClaimed { .. } | ActionStarted { .. } | LeaseExpired { .. } | RetryDue { .. }
+            )
+        {
+            return Err(ExecutionError::Transition);
+        }
         let next = match (self.state, event.payload) {
+            (
+                Running,
+                RetryConfigured {
+                    config,
+                    remaining_retries,
+                },
+            ) if event.sequence == 3
+                && remaining_retries <= config.max_total_retries
+                && (self.parent_run_id.is_some()
+                    || remaining_retries == config.max_total_retries) =>
+            {
+                config.validate()?;
+                self.retry_config = Some(config);
+                self.remaining_retries = remaining_retries;
+                Running
+            }
+            (
+                Running,
+                RetryDecided {
+                    task_id,
+                    report,
+                    decision,
+                },
+            ) => {
+                if self.failure_decision(task_id, event.timestamp_utc, report)? != decision {
+                    return Err(ExecutionError::Transition);
+                }
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                task.state = match decision {
+                    Decision::RetryAt(at) if at.offset() == UtcOffset::UTC => {
+                        self.remaining_retries = self
+                            .remaining_retries
+                            .checked_sub(1)
+                            .ok_or(ExecutionError::Transition)?;
+                        TaskState::WaitingRetry(at)
+                    }
+                    Decision::Stop(_) => TaskState::Failed,
+                    _ => return Err(ExecutionError::Transition),
+                };
+                Running
+            }
+            (Running, RetryDue { task_id }) => {
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if !matches!(task.state, TaskState::WaitingRetry(at) if event.timestamp_utc >= at) {
+                    return Err(ExecutionError::Transition);
+                }
+                task.state = TaskState::Queued;
+                Running
+            }
+            (Running, DeadlineExceeded { task_id }) if overdue => {
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if !matches!(
+                    task.state,
+                    TaskState::Queued | TaskState::Leased(_) | TaskState::WaitingRetry(_)
+                ) {
+                    return Err(ExecutionError::Transition);
+                }
+                task.state = TaskState::Failed;
+                Running
+            }
             (
                 Running,
                 WorkerCheckpointSaved {
@@ -606,7 +756,13 @@ impl ExecutionProjection {
                     .get_mut(&task_id)
                     .ok_or(ExecutionError::Transition)?;
                 let count = a.attempts.checked_add(1).ok_or(ExecutionError::Limit)?;
-                if t.state != TaskState::Leased(lease) || !self.attempts.insert(attempt) {
+                if t.state != TaskState::Leased(lease)
+                    || count
+                        > self
+                            .retry_config
+                            .map_or(1, |config| config.policy.max_attempts)
+                    || !self.attempts.insert(attempt)
+                {
                     return Err(ExecutionError::Transition);
                 }
                 a.latest = Some(attempt);
