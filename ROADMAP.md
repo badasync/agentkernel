@@ -16,11 +16,9 @@ Status reflects this repository, not a release or adoption claim.
 
 ## M2 — Durable execution: in progress
 
-- See [docs/reports/MISSION-02-PROPOSAL.md](docs/reports/MISSION-02-PROPOSAL.md).
-
-- Bounded scheduling, cancellation tokens, real checkpoints, interrupted-run lineage, and crash recovery.
-- Single-writer-per-run orchestration and reconciliation of in-flight actions.
-- Crash injection before and after durable intent and outcome records.
+- **Merged (5/13)** — architecture, versioned execution events, bounded storage, FIFO admission with first claims, and validated snapshots.
+- **Next** — worker fencing, workflow-scoped action identity, persistent retries, recovery and cancellation.
+- **Acceptance work** — runtime CLI, subprocess crash tests and an end-to-end demonstration. See the [task graph](docs/engineering/TASK-GRAPH.md) and [proposal](docs/reports/MISSION-02-PROPOSAL.md).
 - No automatic repetition of ambiguous external outcomes and no exactly-once claim for arbitrary tools.
 
 ## M3 — Providers and policy-controlled tools: proposed
