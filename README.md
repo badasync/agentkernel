@@ -2,9 +2,9 @@
 
 **The Rust-native execution kernel for autonomous AI agents.**
 
-Agent Kernel is a local-first, model-agnostic infrastructure project for inspectable, recoverable, and policy-controlled agent execution. This repository currently contains the Mission 01 flight-recorder vertical slice: mock execution, a transactional event log, inspection, JSONL export, and deterministic recorded replay.
+Agent Kernel is a local-first, model-agnostic infrastructure project for inspectable, recoverable, and policy-controlled agent execution. The CLI records mock executions, inspects and exports their history, and replays completed traces offline. Mission 02 adds durable execution primitives to the Rust library.
 
-## Implemented in this milestone
+## Implemented today
 
 - Stable Rust workspace with four focused crates and `unsafe_code = "forbid"` in every first-party crate.
 - UUID run, event, and correlation identifiers; versioned typed event envelopes; UTC RFC 3339 timestamps.
@@ -15,7 +15,9 @@ Agent Kernel is a local-first, model-agnostic infrastructure project for inspect
 - `demo`, `list`, `inspect`, `replay`, and `export` commands with JSON output options.
 - Offline replay that folds recorded events without model providers, tool executors, network clients, clocks, or random generators.
 
-Live model providers, external tools, durable resume, cancellation control, approvals, an SDK, MCP, and multi-agent orchestration are roadmap items. `CheckpointSaved` is a recorded marker; this milestone does not provide crash recovery or resume.
+The `ak-store` library also supports a bounded FIFO queue, atomic first claims and validated snapshots. The five CLI commands still operate on flight recorder histories. Their v1 `CheckpointSaved` event is a marker. The store commits each v2 snapshot and its journal event together in one transaction.
+
+Live model providers, external tools, durable resume, cancellation control, approvals, an SDK, MCP, and multi-agent orchestration are roadmap items.
 
 ## Quickstart
 
@@ -68,7 +70,7 @@ flowchart TD
 - `ak-runtime` records mock scripts and exposes inspection, export, and pure replay. It depends only on `ak-core`.
 - `ak-cli` composes the concrete store and runtime and handles presentation.
 
-Every append checks the expected next sequence, validates the complete existing run and incoming batch, and commits once. Runs are ordered by sequence, never timestamp. See [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/adr/).
+Every append checks the expected next sequence, validates the incoming batch against a verified run projection, and commits once. Runs are ordered by sequence, never timestamp. See [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/adr/).
 
 ## Event schema v1
 

@@ -14,7 +14,15 @@
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
 
-Implementation begins **only** after Mission 01 gates are satisfied or the owner explicitly approves documented exceptions.
+All Mission 01 gates are closed. Five of 13 Mission 02 tasks have merged.
+
+| Task | Issue | Merged PR | Delivered scope |
+|---|---|---|---|
+| M2-01 | #10 | #33 | Execution architecture |
+| M2-02 | #11 | #35 | Versioned events and execution reducer |
+| M2-03 | #13 | #36 | Bounded storage and blocking worker |
+| M2-04 | #15 | #38 | FIFO submission and atomic first claims |
+| M2-06 | #17 | #39 | Snapshots validated against execution history |
 
 ```mermaid
 flowchart TD
@@ -28,6 +36,7 @@ flowchart TD
     M202 --> M207["#18 M2-07\nCross-run idempotency tracking"]
     M203 --> M207
     M204 --> M205["#16 M2-05\nWorker ownership & fencing"]
+    M205 --> M207
     M204 --> M209["#21 M2-09\nRetry, backoff, jitter & Retry-After"]
     M202 --> M209
     M207 --> M209
@@ -35,9 +44,11 @@ flowchart TD
     M205 --> M208
     M206 --> M208
     M207 --> M208
+    M209 --> M208
     M204 --> M210["#22 M2-10\nCooperative cancellation"]
     M205 --> M210
     M208 --> M210
+    M209 --> M210
     M206 --> M211["#23 M2-11\nRuntime CLI commands"]
     M208 --> M211
     M209 --> M211
@@ -50,11 +61,13 @@ flowchart TD
     M212 --> M213
 ```
 
-### Recommended Execution Waves (Max 3 Concurrent, Non-Overlapping Files)
+### Remaining implementation order
 
-1. **Wave 1 (Serialized Architecture):** `#10` (M2-01) — ADRs & interfaces frozen before code.
-2. **Wave 2 (Core + Storage Foundation):** `#11` (M2-02 in `ak-core`) and `#13` (M2-03 in `ak-store` / worker boundary), carefully coordinated.
-3. **Wave 3 (Durable Primitives):** `#15` (M2-04 queue), `#17` (M2-06 checkpoints), `#18` (M2-07 idempotency) — serialized on `ak-store` schema changes.
-4. **Wave 4 (Execution Control):** `#16` (M2-05 ownership/fencing), `#21` (M2-09 retry/backoff/jitter).
-5. **Wave 5 (Recovery & Cancellation):** `#19` (M2-08 crash recovery), then `#22` (M2-10 cooperative cancellation).
-6. **Wave 6 (CLI, Chaos & Demo):** `#23` (M2-11 CLI), `#24` (M2-12 crash-injection tests), `#25` (M2-13 end-to-end demo).
+Serialize changes to shared reducers and storage contracts. Limit concurrent work to three agents with separate worktrees and non-overlapping files.
+
+1. **Ownership (#16) → action identity (#18).** The first claim supplies an initial lease. Enforce renewal, expiry and fencing before workers can write action intent or outcomes. Validate ownership inside the same transaction as each mutation.
+2. **Retry scheduling (#21) → recovery (#19).** Persist attempts, deadlines and budgets before recovery can safely schedule another attempt. Validate checkpoint prefixes and apply later events. Leave unknown non-idempotent outcomes for explicit reconciliation.
+3. **Cancellation (#22).** Check pending cancellation during recovery and retry dispatch. Preserve unresolved outcomes.
+4. **Runtime CLI (#23) → crash testing (#24) → demonstration (#25).** Exercise the public commands across actual process termination and restart.
+
+See [ADR 0006](../adr/0006-durable-execution-architecture.md) for the execution contracts and [ADR 0008](../adr/0008-durable-task-queue.md) for the initial claim boundary.

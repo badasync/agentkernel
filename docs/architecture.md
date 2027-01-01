@@ -23,9 +23,9 @@ flowchart LR
 - `ak-runtime` records `MockRun` scripts and provides list, inspect, export, and replay operations. It depends only on `ak-core`.
 - `ak-cli` selects read-write access for `demo` and read-only access for queries, invokes the runtime, and renders human or machine output.
 
-The storage contract is synchronous and redb transactions never cross `.await`. Tokio is limited to the CLI's current-thread entry point; larger future workloads need a reviewed blocking-worker boundary.
+The CLI runs on current-thread Tokio and uses the synchronous store. For asynchronous callers, `StorageWorker` owns the database on a dedicated thread and accepts 1–16 waiting commands. Saturation fails fast. Dropping a reply does not revoke an accepted write. No redb transaction crosses `.await`.
 
-## Event recording sequence
+## Flight recorder sequence (v1)
 
 ```mermaid
 sequenceDiagram
@@ -63,7 +63,7 @@ RunStarted → ModelRequested → ModelResponded → ToolProposed
 
 Each runtime append contains one event, while the storage trait also supports atomic batches. An uncertain commit result must be reconciled by reading the run before any retry.
 
-## Run lifecycle state machine
+## Flight recorder lifecycle (v1)
 
 ```mermaid
 stateDiagram-v2
@@ -97,7 +97,12 @@ stateDiagram-v2
 flowchart TB
     RW[Read-write demo open] --> V[Integrity-on-open + full verification]
     RO[Read-only list / inspect / replay / export open] --> V
-    V --> M[(metadata\nstore_schema_version = 1)]
+    V --> M[(metadata\nstore_schema_version = 1 or 2)]
+    V --> J[(execution_events when v2)]
+    J --> Q[ExecutionProjection and FIFO indexes]
+    Q --> C[Verify checkpoint markers against journal prefixes]
+    V --> S[(execution_checkpoints when present)]
+    S --> C
     V --> R[(runs\ncanonical run UUID -> last sequence)]
     V --> E[(events\ncanonical run UUID + zero-padded sequence -> JSON envelope)]
     V --> I[(event_ids\ncanonical event UUID -> canonical run UUID)]
@@ -122,9 +127,19 @@ Every open enables redb page-integrity checking and verifies:
 - No missing or orphaned run, event, or event-ID mappings.
 - Equal event-ID index and event-log cardinalities.
 
-Appends validate the existing prefix and complete incoming batch before inserting event, event-ID, and run-head records in one immediate-durability transaction. Any error aborts all updates. Read-write opening has writer exclusivity. Query commands use read-only opens and never create a missing database.
+Flight recorder appends reuse the last verified projection if the run and head match. Cache misses require a full prefix scan. The store validates the batch and writes events, event IDs and the run head in one immediate-durability transaction. It publishes the new projection after commit. Read-write opening has writer exclusivity. Query commands use read-only opens and never create a missing database.
 
-## Recorded replay flow
+## Execution journal (v2)
+
+The first task submission atomically advances the store to version 2 and creates the ordered journal. Older binaries reject this format. The current CLI still reads v1 flight recorder runs. Its commands do not dispatch or inspect queued work.
+
+- **Queue.** The journal admits 65,536 rows of up to 1 KiB each. Opening the store rebuilds FIFO order and per-run projections from committed events. The database admits 256 tasks including leased tasks. Repeating the same task identity returns its current state. Input-aware deduplication remains pending.
+- **Claim.** The oldest ready task receives a worker ID, fresh lease token, fencing token 1 and 30-second expiry in one transaction. Expiry alone never requeues work. Renewal, stale-worker rejection and execution are pending.
+- **Checkpoint.** The store derives a scheduler snapshot from the committed projection. A single transaction writes its body and the event with the prefix sequence and digest. Opening the store reconstructs each referenced prefix and verifies every snapshot. Missing, extra or contradictory rows fail closed. Each database admits 256 snapshots of up to 1 MiB each.
+
+See [ADR 0007](adr/0007-bounded-storage.md), [ADR 0008](adr/0008-durable-task-queue.md) and [ADR 0009](adr/0009-checkpoint-integrity.md).
+
+## Recorded replay flow (v1)
 
 ```mermaid
 flowchart TD
@@ -168,9 +183,9 @@ flowchart TD
     A --> O[Verification artifact; no publish step]
 ```
 
-Actions are pinned to commit SHAs and default to `contents: read`. Only the attestation job receives OIDC and attestation permissions. Workflows do not publish crates, GitHub releases, containers, or services. GitHub-hosted jobs and the tag workflow have not been executed in this local environment.
+Actions are pinned to commit SHAs and default to `contents: read`. Only the attestation job receives OIDC and attestation permissions. Workflows do not publish crates, GitHub releases, containers, or services. The [Mission 01 dry run](reports/MISSION-01-REPORT.md#final-verification) skipped attestation and exercised no release tag.
 
-## Architectural decisions and invariants
+## Flight recorder decisions and invariants (v1)
 
 - Event and database schemas start at version 1. Unknown versions and event kinds fail closed; historical data requires explicit versioned decoding or migration.
 - Envelope fields are `schema_version`, `event_id`, `run_id`, `sequence`, `timestamp_utc`, `event_type`, `correlation_id`, `causation_id`, `payload`, and `payload_digest`.
@@ -182,24 +197,16 @@ Actions are pinned to commit SHAs and default to `contents: read`. Only the atte
 - Payload digests are SHA-256 over `serde_json::to_vec` of the typed, redacted payload. They detect payload corruption but do not authenticate metadata or resist a writer who recomputes hashes.
 - Registered secrets are replaced case-sensitively and leftmost-longest in values and JSON object keys before hashing or persistence. Empty secrets and redacted-key collisions are rejected.
 - Human output and fatal diagnostics use fallible writes. JSON/JSONL stdout is separated from diagnostics on stderr.
-- Correctness is prioritized over scale: open is O(database size), append is O(events in the run), and list is O(all events).
+- Opening verifies the entire database. Alternating writes between runs can require repeated prefix scans.
 
 ADRs [0001](adr/0001-workspace-and-runtime.md), [0002](adr/0002-event-schema-and-replay.md), [0003](adr/0003-redb-storage.md), and [0004](adr/0004-redaction-and-export.md) record the workspace, event/replay, storage, and redaction/export decisions.
 
 ## Limitations and deferred functionality
 
-- Full materialization and verification have no event-size, nesting-depth, run-count, or export-size limits; hostile large databases can exhaust memory or CPU.
+- New v1 writes are bounded by [admission limits](adr/0007-bounded-storage.md#limits). Full reads of older histories and buffered exports can still exhaust memory.
 - Storage is unencrypted. Unix permissions protect newly created paths only within the host account model; symlink and path-replacement races remain. Windows ACL behavior depends on the containing profile.
 - Exact-value redaction misses unregistered, encoded, transformed, split, and derived secrets. Low-level storage callers must supply already-redacted envelopes.
-- Payload hashes and redb checksums are not keyed tamper-evidence. Backups, retention, compaction, streaming reads, migrations, and restored-backup tests are not implemented.
-- No subprocess crash-injection matrix, real checkpoint payload, cancellation controller, recovery, resume, reconciliation, or external side-effect semantics exists.
+- Payload hashes and redb checksums are not keyed tamper-evidence. Backup tooling, retention, compaction, streaming export and restored-backup tests remain open.
+- No subprocess crash-injection matrix, cancellation controller, recovery, resume, reconciliation, or external side-effect semantics exists.
 - No live provider, policy engine, external tool, sandbox, SDK, MCP integration, terminal UI, multi-agent orchestration, benchmark result, or production readiness claim exists.
-- Durable scheduling, checkpoints, recovery, and cancellation are proposed in [MISSION-02-PROPOSAL.md](reports/MISSION-02-PROPOSAL.md) and [ADR 0006](adr/0006-durable-execution-architecture.md); live providers, policy/tools, SDK, MCP, TUI, multi-agent orchestration, and sandboxing are deferred to M3–M5 in [ROADMAP.md](../ROADMAP.md).
-
-## Proposed Mission 02 target architecture (not yet implemented)
-
-[ADR 0006](adr/0006-durable-execution-architecture.md) defines the Mission 02 durable execution architecture (Issue `#10`):
-
-- **Identities:** `WorkflowId` and `ActionId` survive continuation runs; `RunId` and `AttemptId` are per-run/per-attempt; `IdempotencyKey` is workflow-scoped with canonical parameter digest validation.
-- **Storage boundary:** Async runtime workers communicate over a bounded channel with a dedicated synchronous blocking `redb` worker so transactions never cross `.await`.
-- **Checkpoints & recovery:** `CheckpointSnapshot` commits atomically with `CheckpointSaved`; `snapshot_digest` is verified on load, and the event log remains authoritative. Crashed `InFlight` non-idempotent actions transition to `Ambiguous` and require explicit reconciliation rather than automatic repetition.
+- [ADR 0006](adr/0006-durable-execution-architecture.md) defines the target architecture. See the [task graph](engineering/TASK-GRAPH.md) for pending execution work and the [roadmap](../ROADMAP.md) for later milestones.
