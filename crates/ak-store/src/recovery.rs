@@ -86,12 +86,13 @@ impl RedbEventStore {
                         lease,
                         action.latest.ok_or(StoreError::IdentityConflict)?,
                         action.input.non_idempotent,
+                        run.state() == ak_core::execution::ExecutionState::Cancelling,
                     ));
                 }
             }
             pending
         };
-        for (task, lease, attempt, unknown) in pending {
+        for (task, lease, attempt, unknown, cancelling) in pending {
             let task_id = task.task_id;
             if unknown {
                 self.execution_update(|tx, q| {
@@ -105,6 +106,17 @@ impl RedbEventStore {
                             attempt,
                         },
                     )
+                })?;
+            } else if cancelling {
+                self.execution_update(|tx, q| {
+                    let now = self.now();
+                    q.append(
+                        tx,
+                        task.run_id,
+                        now,
+                        Payload::CancellationExpired { task_id, lease },
+                    )?;
+                    q.settle(tx, task.run_id, now)
                 })?;
             } else {
                 let mut draws = 0;
@@ -126,5 +138,41 @@ impl RedbEventStore {
             count += 1;
         }
         Ok(count + self.promote_due()?)
+    }
+}
+
+impl RedbEventStore {
+    pub fn cancel_run(&self, run: RunId) -> Result<(), StoreError> {
+        self.execution_update(|tx, q| {
+            let projection = q.run(run).ok_or(StoreError::RunNotFound(run))?;
+            if projection.state().is_terminal()
+                || projection.cancellation() != ak_core::execution::CancellationState::None
+            {
+                return Ok(());
+            }
+            let now = self.now();
+            q.append(tx, run, now, Payload::CancellationRequested {})?;
+            q.settle(tx, run, now)
+        })
+    }
+
+    /// Worker confirmation that no effect occurred. Report any uncertainty
+    /// with finish_action(Outcome::Ambiguous) instead.
+    pub fn acknowledge_cancel(
+        &self,
+        task_id: TaskId,
+        lease: ak_core::execution::Lease,
+    ) -> Result<(), StoreError> {
+        self.execution_update(|tx, q| {
+            let now = self.now();
+            let task = q.authorize(task_id, lease, now)?;
+            q.append(
+                tx,
+                task.run_id,
+                now,
+                Payload::CancellationAcknowledged { task_id, lease },
+            )?;
+            q.settle(tx, task.run_id, now)
+        })
     }
 }

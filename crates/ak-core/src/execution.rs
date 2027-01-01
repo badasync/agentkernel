@@ -122,6 +122,7 @@ pub enum TaskState {
     Completed,
     Failed,
     Ambiguous,
+    Cancelled,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -215,6 +216,14 @@ pub enum ExecutionPayload {
         snapshot_digest: [u8; 32],
     },
     CancellationRequested {},
+    CancellationAcknowledged {
+        task_id: TaskId,
+        lease: Lease,
+    },
+    CancellationExpired {
+        task_id: TaskId,
+        lease: Lease,
+    },
     RunSuspended {},
     RunReconciled {},
     RunCompleted {},
@@ -513,14 +522,19 @@ impl ExecutionProjection {
 
     pub fn settlement(&self) -> Option<ExecutionPayload> {
         if self.tasks.is_empty()
-            || !self
-                .tasks()
-                .all(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
+            || !self.tasks().all(|t| {
+                matches!(
+                    t.state,
+                    TaskState::Completed | TaskState::Failed | TaskState::Cancelled
+                )
+            })
         {
             return None;
         }
         Some(if self.tasks().any(|t| t.state == TaskState::Failed) {
             ExecutionPayload::RunFailed {}
+        } else if self.tasks().any(|t| t.state == TaskState::Cancelled) {
+            ExecutionPayload::RunCancelled {}
         } else {
             ExecutionPayload::RunCompleted {}
         })
@@ -606,7 +620,6 @@ impl ExecutionProjection {
                 RunCompleted {}
                     | RunFailed {}
                     | RunCancelled {}
-                    | CancellationRequested {}
                     | RunSuspended {}
                     | RunReconciled {}
             )
@@ -630,7 +643,7 @@ impl ExecutionProjection {
         }
         let next = match (self.state, event.payload) {
             (
-                Running,
+                Running | Cancelling,
                 OutcomeUnknown {
                     task_id,
                     lease,
@@ -650,10 +663,10 @@ impl ExecutionProjection {
                     return Err(ExecutionError::Transition);
                 }
                 t.state = TaskState::Ambiguous;
-                Running
+                self.state
             }
             (
-                Running,
+                Running | Cancelling,
                 Reconciled {
                     task_id,
                     attempt,
@@ -679,7 +692,8 @@ impl ExecutionProjection {
                     }
                     Resolution::Failed => TaskState::Failed,
                     Resolution::Retry => {
-                        if overdue
+                        if self.state == Cancelling
+                            || overdue
                             || self
                                 .retry_config
                                 .is_none_or(|c| action.attempts >= c.policy.max_attempts)
@@ -693,7 +707,7 @@ impl ExecutionProjection {
                         TaskState::Queued
                     }
                 };
-                Running
+                self.state
             }
             (
                 Running,
@@ -765,7 +779,7 @@ impl ExecutionProjection {
                 Running
             }
             (
-                Running,
+                Running | Cancelling,
                 WorkerCheckpointSaved {
                     checkpoint_id,
                     last_sequence,
@@ -784,7 +798,7 @@ impl ExecutionProjection {
                 {
                     return Err(ExecutionError::InvalidCheckpoint);
                 }
-                Running
+                self.state
             }
             (
                 Running,
@@ -851,7 +865,7 @@ impl ExecutionProjection {
                 Running
             }
             (
-                Running,
+                Running | Cancelling,
                 ActionFinished {
                     task_id,
                     lease,
@@ -878,7 +892,7 @@ impl ExecutionProjection {
                     Outcome::Failed => TaskState::Failed,
                     Outcome::Ambiguous => TaskState::Ambiguous,
                 };
-                Running
+                self.state
             }
             (Running, TaskClaimed { task_id, lease }) => {
                 let next = self.next_fence(task_id)?;
@@ -936,7 +950,38 @@ impl ExecutionProjection {
             }
             (Created, RunStarted {}) => Running,
             (Created | Cancelling | Suspended, RunCancelled {}) => Cancelled,
-            (Running, CancellationRequested {}) => Cancelling,
+            (Running, CancellationRequested {}) => {
+                for task in self.tasks.values_mut() {
+                    if matches!(
+                        task.state,
+                        TaskState::Queued | TaskState::Leased(_) | TaskState::WaitingRetry(_)
+                    ) {
+                        task.state = TaskState::Cancelled;
+                    }
+                }
+                Cancelling
+            }
+            (
+                Cancelling,
+                CancellationAcknowledged { task_id, lease }
+                | CancellationExpired { task_id, lease },
+            ) => {
+                let expired = event.timestamp_utc >= lease.expires_at;
+                if expired != matches!(event.payload, CancellationExpired { .. })
+                    || (expired && self.action(task_id).is_none_or(|a| a.input.non_idempotent))
+                {
+                    return Err(ExecutionError::Transition);
+                }
+                let task = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if task.state != TaskState::InFlight(lease) {
+                    return Err(ExecutionError::Transition);
+                }
+                task.state = TaskState::Cancelled;
+                Cancelling
+            }
             (Suspended, CancellationRequested {})
                 if self.cancellation == CancellationState::None =>
             {

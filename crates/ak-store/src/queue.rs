@@ -194,14 +194,22 @@ impl Queue {
         }
         let run = self.runs.get_mut(&id).ok_or_else(damaged)?;
         run.apply(event)?;
-        for task in run
-            .tasks()
-            .filter(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
-        {
+        for task in run.tasks().filter(|t| {
+            matches!(
+                t.state,
+                TaskState::Completed | TaskState::Failed | TaskState::Cancelled
+            )
+        }) {
             self.outstanding.remove(&task.task_id);
         }
         match event.payload {
-            Payload::RunStarted {}
+            Payload::CancellationRequested {} => {
+                self.ready.retain(|id| self.outstanding.contains(id))
+            }
+            Payload::CancellationAcknowledged { .. }
+            | Payload::CancellationExpired { .. }
+            | Payload::RunCancelled {}
+            | Payload::RunStarted {}
             | Payload::RetryConfigured { .. }
             | Payload::RetryDecided { .. } => {}
             Payload::OutcomeUnknown { .. }
