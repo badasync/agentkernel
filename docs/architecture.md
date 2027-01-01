@@ -137,6 +137,8 @@ The first task submission atomically advances the store to version 2 and creates
 - **Claim.** On its first claim the oldest ready task receives a worker ID, fresh lease token, fencing token 1 and 30-second expiry in one transaction. Expiry alone never requeues work. The scheduler can reclaim expired unstarted leases. Claims increment the fence and renewals that extend expiry invalidate the prior credential. Worker snapshots check ownership under the writer. New claims stop at 16 concurrent leases. See [ADR 0010](adr/0010-worker-fencing.md).
 - **Checkpoint.** The store derives a scheduler snapshot from the committed projection. A single transaction writes its body and the event with the prefix sequence and digest. Opening the store reconstructs each referenced prefix and verifies every snapshot. Missing, extra or contradictory rows fail closed. Each database admits 256 snapshots of up to 1 MiB each.
 
+**Retries.** The scheduler persists decisions, deadlines and workflow balances. A continuation inherits its parent’s remaining retries. [ADR 0012](adr/0012-retry-scheduling.md) defines the limits.
+
 See [ADR 0007](adr/0007-bounded-storage.md), [ADR 0008](adr/0008-durable-task-queue.md) and [ADR 0009](adr/0009-checkpoint-integrity.md).
 
 ## Recorded replay flow (v1)

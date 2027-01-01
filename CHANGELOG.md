@@ -6,6 +6,7 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Deadline-aware retry scheduling with full jitter and persistent workflow budgets (#21).
 - Durable logical mock actions, attempt identities and completed-parent continuations (#18).
 - Lease renewal, guarded worker checkpoints and monotonic fencing on reclaim (#16).
 - Versioned execution journal and reducer alongside readable v1 flight recorder histories.
