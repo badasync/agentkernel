@@ -14,7 +14,7 @@
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
 
-All Mission 01 gates are closed. 6 of 13 Mission 02 tasks are implemented.
+All Mission 01 gates are closed. 7 of 13 Mission 02 tasks are implemented.
 
 | Task | Issue | Reference | Delivered scope |
 |---|---|---|---|
@@ -24,6 +24,7 @@ All Mission 01 gates are closed. 6 of 13 Mission 02 tasks are implemented.
 | M2-04 | #15 | #38 | FIFO submission and atomic first claims |
 | M2-06 | #17 | #39 | Snapshots validated against execution history |
 | M2-05 | #16 | [Change](https://github.com/badasync/agentkernel/issues/16) | Worker fencing and renewal |
+| M2-07 | #18 | [Change](https://github.com/badasync/agentkernel/issues/18) | Workflow-scoped action identity |
 
 ```mermaid
 flowchart TD
