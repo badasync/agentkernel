@@ -2,7 +2,7 @@
 
 **The Rust-native execution kernel for autonomous AI agents.**
 
-Agent Kernel is a local-first, model-agnostic infrastructure project for inspectable, recoverable, and policy-controlled agent execution. The CLI records mock executions, inspects and exports their history, and replays completed traces offline. Mission 02 adds durable execution primitives to the Rust library.
+Agent Kernel is a local-first, model-agnostic infrastructure project for inspectable, recoverable, and policy-controlled agent execution. The CLI records mock executions, inspects and exports their history, and replays completed traces offline. The same binary runs durable local mock workflows.
 
 ## Implemented today
 
@@ -15,9 +15,9 @@ Agent Kernel is a local-first, model-agnostic infrastructure project for inspect
 - `demo`, `list`, `inspect`, `replay`, and `export` commands with JSON output options.
 - Offline replay that folds recorded events without model providers, tool executors, network clients, clocks, or random generators.
 
-The `ak-store` library also supports a bounded FIFO queue, renewable fenced leases, workflow-scoped mock action deduplication, validated snapshots, persistent retry budgets, cooperative cancellation and recovery of expired attempts. The five CLI commands still operate on flight recorder histories. Their v1 `CheckpointSaved` event is a marker. The store commits each v2 snapshot and its journal event together in one transaction.
+The `ak-store` library also supports a bounded FIFO queue, renewable fenced leases, workflow-scoped mock action deduplication, validated snapshots, persistent retry budgets, cooperative cancellation and recovery of expired attempts. The v1 `CheckpointSaved` event is a marker. The store commits each v2 snapshot and its journal event together in one transaction.
 
-Live model providers, external tools, durable resume, CLI cancellation control, approvals, an SDK, MCP, and multi-agent orchestration are roadmap items.
+Live model providers, external tools, approvals, an SDK, MCP, and multi-agent orchestration are roadmap items.
 
 ## Quickstart
 
@@ -43,11 +43,25 @@ Without `--db`, the store is `events.redb` under the platform data directory:
 
 Set `AGENT_KERNEL_DATA_DIR` to override that directory. `$XDG_DATA_HOME` must be an absolute path; if no platform directory variable is set, the store falls back to `.agent-kernel/events.redb`. Keep the same database selection for follow-up commands. On Unix, newly created store directories and database files use user-only permissions. The demo writes to the selected store so its history remains available after the process exits.
 
-## Replay is not resume
+## Run a durable workflow
+
+Save `{"input":{"value":42}}` as `workflow.json`. Each submission without explicit IDs creates fresh work. Use stable IDs to deduplicate resubmissions.
+
+```bash
+./target/debug/agent-kernel --db ./local.redb run --script workflow.json --enqueue-only --json
+./target/debug/agent-kernel --db ./local.redb list --durable
+./target/debug/agent-kernel --db ./local.redb resume RUN_ID
+./target/debug/agent-kernel --db ./local.redb status RUN_ID
+./target/debug/agent-kernel --db ./local.redb checkpoint list RUN_ID
+```
+
+Use the printed run UUID for `RUN_ID`. After a process crash, run `recover` against the same database and resume eligible work. Active leases can take 30 seconds to expire. The CLI exits when no more work is immediately ready. Run `resume` again when a retry is due. `cancel RUN_ID` requests a cooperative stop. Unknown non-idempotent outcomes require [explicit reconciliation](crates/ak-cli/README.md). Cancellation cannot undo committed effects.
+
+## Recorded replay and live resume
 
 Replay validates and folds the persisted event log. Model responses and tool results come from recorded payloads. Replay requires a terminal run and never fills missing data by calling a live service. Redacted values remain redacted, which can limit fidelity.
 
-Inspection also accepts a valid nonterminal prefix. A future resume command will create a reconciled execution continuation; it will be a separate operation with different safety rules.
+Inspection also accepts a valid nonterminal prefix. Resume can write new events and dispatch eligible mock work in the selected v2 run. A continuation instead creates a child of a completed run.
 
 ## Architecture
 
@@ -97,8 +111,10 @@ There is no external tool executor or unrestricted shell command. Model and tool
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo +1.90.0 test --workspace --locked
+cargo build --workspace --release --locked
+cargo deny check
 cargo audit --deny warnings
-cargo deny --locked check
 ```
 
 CI defines stable and MSRV tests on Linux, macOS, and Windows, plus `cargo-audit` and `cargo-deny` policy gates. Tag-triggered release verification builds binaries, SBOMs, checksums, and provenance attestations without publishing packages or releases. See [docs/devops.md](docs/devops.md).
