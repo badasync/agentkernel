@@ -16,9 +16,8 @@ Status reflects this repository, not a release or adoption claim.
 
 ## M2 — Durable execution: in progress
 
-- **Merged (5/13)** — architecture, versioned execution events, bounded storage, FIFO admission with first claims, and validated snapshots.
-- **Next** — worker fencing, workflow-scoped action identity, persistent retries, recovery and cancellation.
-- **Acceptance work** — runtime CLI, subprocess crash tests and an end-to-end demonstration. See the [task graph](docs/engineering/TASK-GRAPH.md) and [proposal](docs/reports/MISSION-02-PROPOSAL.md).
+- **Implemented (6/13)** — architecture, versioned execution events, bounded storage, FIFO admission, validated snapshots, worker fencing and renewal.
+- **Next** — Next is workflow-scoped action identity (#18). See the [task graph](docs/engineering/TASK-GRAPH.md).
 - No automatic repetition of ambiguous external outcomes and no exactly-once claim for arbitrary tools.
 
 ## M3 — Providers and policy-controlled tools: proposed
