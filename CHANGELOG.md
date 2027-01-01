@@ -6,6 +6,7 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Local mock execution, targeted resume, status, recovery, reconciliation, cancellation and checkpoint inspection in the CLI (#23).
 - Durable cancellation of queued work and scheduled retries, fenced acknowledgement and safe handling of unresolved outcomes (#22).
 - Restart recovery and attempt-bound reconciliation of unknown outcomes (#19).
 - Deadline-aware retry scheduling with full jitter and persistent workflow budgets (#21).

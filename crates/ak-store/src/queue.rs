@@ -41,6 +41,10 @@ fn damaged() -> StoreError {
 }
 
 impl Queue {
+    pub(super) fn snapshot_capacity(&self) -> bool {
+        self.checkpoints.len() < 256 && self.events.len() + 2 <= MAX_ROWS
+    }
+
     pub(crate) fn run(&self, id: RunId) -> Option<&ExecutionProjection> {
         self.runs.get(&id)
     }
@@ -66,9 +70,10 @@ impl Queue {
         Ok(task)
     }
 
-    fn eligible(&self) -> Option<TaskId> {
+    fn eligible(&self, scope: Option<RunId>) -> Option<TaskId> {
         self.ready.iter().copied().find(|id| {
             self.task(*id)
+                .filter(|t| scope.is_none_or(|r| t.run_id == r))
                 .and_then(|t| self.run(t.run_id))
                 .is_some_and(|r| !r.awaiting_reconciliation())
         })
@@ -185,10 +190,15 @@ impl Queue {
             }
         }
         if let Payload::TaskClaimed { task_id, .. } = event.payload
-            && self.eligible() != Some(task_id)
+            && self.eligible(None) != Some(task_id)
             // Prior schedulers always selected the global head, even when
             // its sibling had an unknown outcome. Preserve those journals.
             && self.ready.front() != Some(&task_id)
+        {
+            return Err(damaged());
+        }
+        if let Payload::RunTaskClaimed { task_id, .. } = event.payload
+            && self.eligible(Some(id)) != Some(task_id)
         {
             return Err(damaged());
         }
@@ -275,7 +285,7 @@ impl Queue {
                 }
                 self.ready.push_back(task_id);
             }
-            Payload::TaskClaimed { task_id, .. } => {
+            Payload::RunTaskClaimed { task_id, .. } | Payload::TaskClaimed { task_id, .. } => {
                 self.ready.retain(|&id| id != task_id);
             }
             _ => return Err(damaged()),
@@ -314,6 +324,7 @@ impl Queue {
             && matches!(
                 payload,
                 Payload::TaskClaimed { .. }
+                    | Payload::RunTaskClaimed { .. }
                     | Payload::ActionStarted { .. }
                     | Payload::ActionProposed { .. }
                     | Payload::TaskQueued { .. }
@@ -521,13 +532,43 @@ impl RedbEventStore {
         })
     }
 
+    /// Discover durable run IDs even when the submitter died before seeing
+    /// the generated ID. The journal limit bounds this ordered result.
+    pub fn execution_ids(&self) -> Result<Vec<RunId>, StoreError> {
+        let guard = self.queue_lock()?;
+        Ok(guard
+            .as_ref()
+            .ok_or_else(damaged)?
+            .runs
+            .keys()
+            .copied()
+            .collect())
+    }
+
     /// Consume the FIFO head only when a lease commits. Scheduler recovery
     /// releases capacity for abandoned leases.
     pub fn claim_task(&self, worker_id: WorkerId) -> Result<Option<Task>, StoreError> {
+        self.claim_scoped(worker_id, None)
+    }
+
+    /// A targeted resume never takes an unrelated workflow's lease.
+    pub fn claim_run_task(
+        &self,
+        worker_id: WorkerId,
+        id: RunId,
+    ) -> Result<Option<Task>, StoreError> {
+        self.claim_scoped(worker_id, Some(id))
+    }
+
+    fn claim_scoped(
+        &self,
+        worker_id: WorkerId,
+        scope: Option<RunId>,
+    ) -> Result<Option<Task>, StoreError> {
         self.execution_update(|tx, queue| {
             let now = self.now();
             queue.expire_deadlines(tx, now)?;
-            let Some(task_id) = queue.eligible() else {
+            let Some(task_id) = queue.eligible(scope) else {
                 return Ok(None);
             };
             if queue.leased().take(MAX_ACTIVE_LEASES).count() >= MAX_ACTIVE_LEASES {
@@ -550,7 +591,11 @@ impl RedbEventStore {
                 tx,
                 task.run_id,
                 now,
-                Payload::TaskClaimed { task_id, lease },
+                if scope.is_some() {
+                    Payload::RunTaskClaimed { task_id, lease }
+                } else {
+                    Payload::TaskClaimed { task_id, lease }
+                },
             )?;
             Ok(Some(queue.task(task_id).ok_or_else(damaged)?))
         })

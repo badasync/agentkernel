@@ -176,6 +176,28 @@ impl RedbEventStore {
         attempt: AttemptId,
         outcome: Outcome,
     ) -> Result<(), StoreError> {
+        self.finish(task_id, lease, attempt, outcome, false)
+    }
+
+    /// Atomically include the outcome in a scheduler snapshot when space permits.
+    pub fn finish_with_checkpoint(
+        &self,
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+        outcome: Outcome,
+    ) -> Result<(), StoreError> {
+        self.finish(task_id, lease, attempt, outcome, true)
+    }
+
+    fn finish(
+        &self,
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+        outcome: Outcome,
+        snapshot: bool,
+    ) -> Result<(), StoreError> {
         self.execution_update(|tx, q| {
             let now = self.now();
             let task = q.authorize(task_id, lease, now)?;
@@ -190,6 +212,9 @@ impl RedbEventStore {
                     outcome,
                 },
             )?;
+            if snapshot && q.snapshot_capacity() {
+                self.commit_checkpoint(tx, q, task.run_id, None, now)?;
+            }
             q.settle(tx, task.run_id, now)
         })
     }
