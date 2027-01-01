@@ -1,0 +1,247 @@
+   Compiling ak-store v0.1.0 (<WORKSPACE>/crates/ak-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.00s
+     Running unittests src/main.rs (<WORKSPACE>/target/debug/deps/agent_kernel-2d309e7b5ca22f47)
+
+running 1 test
+test output_tests::output_errors_are_returned_without_panicking ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (<WORKSPACE>/target/debug/deps/cli-b2682861f954d2fc)
+
+running 9 tests
+test read_commands_do_not_create_a_missing_database ... ok
+test reject_invalid_requests_before_creating_a_store ... ok
+test deadline_expiration_is_distinct_from_recovered_work ... ok
+test export_never_overwrites_and_invalid_runs_fail_cleanly ... ok
+test permanent_failure_and_expired_submission_replay_without_spending_retries ... ok
+test complete_cli_workflow_survives_process_restarts ... ok
+test unknown_effect_requires_operator_confirmation_of_exact_attempt ... ok
+test targeted_resume_retries_without_claiming_other_workflows ... ok
+test durable_commands_persist_across_processes_and_keep_v1_accessible ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running unittests src/lib.rs (<WORKSPACE>/target/debug/deps/ak_core-05c6ff9fbd59f911)
+
+running 5 tests
+test retry::tests::exponential_caps_and_retry_after_saturate_before_time_arithmetic ... ok
+test retry::tests::deadline_is_exclusive_and_invalid_times_fail_closed ... ok
+test retry::tests::jitter_includes_both_endpoints_and_rejects_partial_block ... ok
+test retry::tests::terminal_failures_and_exhaustion_do_not_request_another_draw ... ok
+test retry::tests::strict_policy_rejects_unsupported_values_and_fields ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution.rs (<WORKSPACE>/target/debug/deps/execution-e39463d766999f9a)
+
+running 10 tests
+test continuation_has_distinct_identity_and_workflow_scoped_keys ... ok
+test v2_rejects_non_v4_identifiers ... ok
+test frozen_v1_log_replays_without_rewriting ... ok
+test rejected_operations_are_atomic ... ok
+test strict_decoding_rejects_unknown_duplicate_and_inconsistent_fields ... ok
+test cancellation_records_the_winning_terminal_event ... ok
+test checkpoint_marker_requires_the_actual_prefix_even_with_valid_envelope_digest ... ok
+test deterministic_terminal_replay_requires_one_schema ... ok
+test task_reducer_rejects_skipped_and_repeated_claims_without_mutation ... ok
+test cancellation_cannot_resume_dispatch_or_overwrite_outcome ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lifecycle.rs (<WORKSPACE>/target/debug/deps/lifecycle-910121f4a68b6e19)
+
+running 14 tests
+test failed_and_cancelled_histories_are_valid_terminal_projections ... ok
+test envelope_round_trip_preserves_schema_and_digest ... ok
+test invalid_causation_reports_previous_sequence_event_id ... ok
+test model_responded_must_match_requested_provider_and_model ... ok
+test payload_tampering_is_rejected ... ok
+test first_event_and_terminal_transitions_are_enforced ... ok
+test schema_type_and_timestamp_validation_fail_closed ... ok
+test contradictory_tool_names_and_inputs_are_rejected ... ok
+test projection_timestamps_are_rfc3339_strings ... ok
+test unknown_fields_in_stored_envelopes_are_rejected ... ok
+test successful_history_projects_recorded_results ... ok
+test operation_order_and_causation_are_enforced ... ok
+test run_correlation_causation_and_duplicate_ids_are_enforced ... ok
+test sequence_gaps_are_rejected ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (<WORKSPACE>/target/debug/deps/ak_runtime-9a6727abae27f5f5)
+
+running 2 tests
+test timing::tests::rejected_draw_is_replaced_and_recorded_sample_replays_without_rng ... ok
+test timing::tests::resampling_is_bounded_and_other_errors_propagate_immediately ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/recording.rs (<WORKSPACE>/target/debug/deps/recording-8e4f533b88b74401)
+
+running 8 tests
+test redaction_preserves_schema_tags_merges_overlaps_and_keeps_object_on_collision ... ok
+test redaction_is_recursive_literal_and_leftmost_longest ... ok
+test store_errors_remain_typed ... ok
+test replay_uses_only_the_supplied_recorded_events ... ok
+test mid_run_redaction_collision_leaves_no_partial_run ... ok
+test replay_rejects_valid_but_incomplete_history ... ok
+test arbitrary_registered_secrets_are_removed ... ok
+test recording_restart_export_and_replay_preserve_projection ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (<WORKSPACE>/target/debug/deps/ak_store-b47cdfbdcb41b319)
+
+running 1 test
+test worker::tests::queue_full_fails_fast_and_shutdown_drains ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/actions.rs (<WORKSPACE>/target/debug/deps/actions-9d921453caa8ec9c)
+
+running 3 tests
+test concurrent_duplicates_converge_and_conflicting_inputs_fail_across_continuations ... ok
+test unknown_outcomes_and_incomplete_attempts_never_dispatch_twice ... ok
+test legacy_tasks_have_default_input_and_settlement_releases_capacity ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
+
+     Running tests/cancellation.rs (<WORKSPACE>/target/debug/deps/cancellation-5b05f367025ceca8)
+
+running 4 tests
+test committed_success_survives_concurrent_cancel ... ok
+test cancellation_revokes_pending_and_delayed_siblings_and_fences_ack ... ok
+test late_known_failure_stops_without_consuming_retry_credit ... ok
+test expired_cancellation_preserves_unknown_effects ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/checkpoints.rs (<WORKSPACE>/target/debug/deps/checkpoints-16748993081aa46b)
+
+running 3 tests
+test historical_snapshot_cannot_roll_back_a_later_claim ... ok
+test reject_missing_swapped_or_orphaned_snapshot_rows ... ok
+test snapshot_limit_rolls_back_the_body_and_marker_together ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+
+     Running tests/crashes.rs (<WORKSPACE>/target/debug/deps/crashes-fb19e704f669eecd)
+
+running 3 tests
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+test two_killed_pure_attempts_spend_only_one_workflow_retry ... ok
+
+running 1 test
+test killed_retry_transaction_preserves_either_intent_or_exact_due_time ... ok
+
+running 1 test
+test committed_prefix_survives_killed_writer ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/leases.rs (<WORKSPACE>/target/debug/deps/leases-b633522d74aa336b)
+
+running 3 tests
+test competing_reclaims_fence_the_old_worker ... ok
+test only_current_lease_can_renew_and_checkpoint_across_restart ... ok
+test lease_capacity_and_fifo_survive_restart ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/queue.rs (<WORKSPACE>/target/debug/deps/queue-a8a68399fe5e5f61)
+
+running 6 tests
+
+running 1 test
+test rejected_first_submission_does_not_migrate_or_reserve_a_run ... ok
+test worker_restores_fifo_across_runs ... ok
+test committed_claim_survives_process_exit_without_destructors ... ok
+test concurrent_claim_has_one_winner_and_survives_reopen ... ok
+test corrupt_payload_and_missing_tail_fail_on_both_open_modes ... ok
+test capacity_includes_leased_tasks_after_restart ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+     Running tests/recovery.rs (<WORKSPACE>/target/debug/deps/recovery-d377bce5a609ac60)
+
+running 3 tests
+test replay_preserves_pre_barrier_sibling_claim ... ok
+test ambiguity_blocks_siblings_but_other_workflows_progress ... ok
+test validated_prefix_recovers_expired_attempt_according_to_effect_class ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/retries.rs (<WORKSPACE>/target/debug/deps/retries-5b6655cdaf5095f0)
+
+running 5 tests
+test reopening_rejects_a_validly_digested_continuation_budget_reset ... ok
+test interrupted_attempts_require_expiry_pure_input_and_budget ... ok
+test deadline_blocks_late_claim_start_and_promotion_but_preserves_unknown_outcomes ... ok
+test maximum_hint_is_capped_and_attempt_limit_survives_restart ... ok
+test restart_preserves_schedule_attempts_checkpoint_and_continuation_budget ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/retry_races.rs (<WORKSPACE>/target/debug/deps/retry_races-7a347232dac8bde7)
+
+running 1 test
+test separate_attempts_compete_for_one_workflow_credit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/store.rs (<WORKSPACE>/target/debug/deps/store-9ff1d9a82b2ade3d)
+
+running 17 tests
+test newly_created_store_has_private_permissions ... ok
+test runs_are_isolated_and_event_ids_are_globally_unique ... ok
+test read_only_open_does_not_create_or_append ... ok
+test only_one_competing_writer_can_advance_the_same_head ... ok
+test failed_hot_batch_rolls_back_events_ids_and_projection ... ok
+test second_process_style_open_is_rejected ... ok
+test stale_append_and_invalid_batch_are_atomic ... ok
+test committed_events_survive_restart ... ok
+test truncated_database_returns_an_error_without_panicking ... ok
+test worker_pages_use_exclusive_cursors_and_release_the_lock ... ok
+test unknown_database_schema_is_rejected ... ok
+test v1_and_v2_preserve_distinct_run_and_event_identities ... ok
+test bounded_admission_rejects_large_or_deep_events_before_mutation ... ok
+test payload_corruption_and_sequence_gaps_fail_closed_on_reopen ... ok
+test orphaned_events_and_damaged_id_indexes_are_rejected ... ok
+test noncanonical_uuid_index_encodings_are_rejected ... ok
+test legacy_rows_above_write_limit_remain_readable_and_extra_ids_fail_closed ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
+   Doc-tests ak_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ak_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ak_store
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

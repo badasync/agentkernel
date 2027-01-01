@@ -1,0 +1,7 @@
+PASS cargo fmt --all -- --check
+PASS cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS cargo test --workspace --locked
+PASS cargo +1.90.0 test --workspace --locked
+PASS cargo build --workspace --release --locked
+PASS cargo deny check
+PASS cargo audit --deny warnings

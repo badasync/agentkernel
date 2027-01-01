@@ -1,0 +1,45 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+Cancelling queued run 5b8c91ae-22df-48c4-a818-b7c46535f5c0
+{
+  "awaiting_reconciliation": false,
+  "cancellation": "Acknowledged",
+  "event_count": 6,
+  "parent_run_id": null,
+  "remaining_retries": 2,
+  "retry": {
+    "deadline_utc": null,
+    "max_total_retries": 2,
+    "policy": {
+      "initial_delay_ms": 100,
+      "max_attempts": 3,
+      "max_delay_ms": 60000,
+      "multiplier": 2
+    }
+  },
+  "root_run_id": "5b8c91ae-22df-48c4-a818-b7c46535f5c0",
+  "run_id": "5b8c91ae-22df-48c4-a818-b7c46535f5c0",
+  "state": "Cancelled",
+  "tasks": [
+    {
+      "action": {
+        "attempts": 0,
+        "completion": null,
+        "input": {
+          "non_idempotent": false,
+          "permanent_failure": false,
+          "transient_failures": 0,
+          "value": 42
+        },
+        "latest": null
+      },
+      "action_id": "f448c302-0643-42db-a131-f82d04c2115e",
+      "state": "Cancelled",
+      "task_id": "b9d3259d-5f36-49c1-b6a5-3864ac10f09c"
+    }
+  ],
+  "workflow_id": "1d2c40e4-68cb-41c1-8966-fc4ca4b12bcb"
+}
+{
+  "recovered": 0
+}
+Cancellation survived recovery and offline replay. No attempt started.

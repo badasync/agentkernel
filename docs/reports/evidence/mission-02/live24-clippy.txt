@@ -1,0 +1,5 @@
+    Checking ak-core v0.1.0 (<WORKSPACE>/crates/ak-core)
+    Checking ak-store v0.1.0 (<WORKSPACE>/crates/ak-store)
+    Checking ak-runtime v0.1.0 (<WORKSPACE>/crates/ak-runtime)
+    Checking ak-cli v0.1.0 (<WORKSPACE>/crates/ak-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.91s

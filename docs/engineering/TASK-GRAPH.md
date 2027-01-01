@@ -14,7 +14,7 @@
 
 ## Mission 02 — Durable Execution Engine (Dependency Graph)
 
-All Mission 01 gates are closed. 13 of 13 Mission 02 tasks are implemented.
+All Mission 01 gates are closed. All 13 Mission 02 tasks are [verified](../reports/MISSION-02-VERIFICATION.md). [PR #48](https://github.com/badasync/agentkernel/pull/48) delivered the final tests and demos.
 
 | Task | Issue | Reference | Delivered scope |
 |---|---|---|---|
@@ -23,18 +23,18 @@ All Mission 01 gates are closed. 13 of 13 Mission 02 tasks are implemented.
 | M2-03 | #13 | #36 | Bounded storage and blocking worker |
 | M2-04 | #15 | #38 | FIFO submission and atomic first claims |
 | M2-06 | #17 | #39 | Snapshots validated against execution history |
-| M2-05 | #16 | [Change](https://github.com/badasync/agentkernel/issues/16) | Worker fencing and renewal |
-| M2-07 | #18 | [Change](https://github.com/badasync/agentkernel/issues/18) | Workflow-scoped action identity |
-| M2-09 | #21 | [Change](https://github.com/badasync/agentkernel/issues/21) | Persistent retry budgets |
-| M2-08 | #19 | [Change](https://github.com/badasync/agentkernel/issues/19) | Recovery and reconciliation |
-| M2-10 | #22 | [Change](https://github.com/badasync/agentkernel/issues/22) | Durable cooperative cancellation |
-| M2-11 | #23 | [Commands](../../crates/ak-cli/README.md) | Mock runtime and durable CLI |
+| M2-05 | #16 | [#42](https://github.com/badasync/agentkernel/pull/42) | Worker fencing and renewal |
+| M2-07 | #18 | [#43](https://github.com/badasync/agentkernel/pull/43) | Workflow-scoped action identity |
+| M2-09 | #21 | [#44](https://github.com/badasync/agentkernel/pull/44) | Persistent retry budgets |
+| M2-08 | #19 | [#45](https://github.com/badasync/agentkernel/pull/45) | Recovery and reconciliation |
+| M2-10 | #22 | [#45](https://github.com/badasync/agentkernel/pull/45) | Durable cooperative cancellation |
+| M2-11 | #23 | [#47](https://github.com/badasync/agentkernel/pull/47) | Mock runtime and durable CLI |
 | M2-12 | #24 | [Process tests](../../crates/ak-store/tests/crashes.rs) | Crash and retry race coverage |
 | M2-13 | #25 | [Demo guide](../../scripts/README.md) | Recovery and cancellation demonstrations |
 
 ```mermaid
 flowchart TD
-    M1["Mission 01 Gates\n(#1-#6, #8 or owner exception)"] --> M201["#10 M2-01\nExecution architecture & ADRs"]
+    M1["Mission 01 Gates\n(#1-#6 and #8)"] --> M201["#10 M2-01\nExecution architecture & ADRs"]
     M201 --> M202["#11 M2-02\nVersioned event schema (v1 compat)"]
     M201 --> M203["#13 M2-03\nStorage perf, limits & blocking worker"]
     M202 --> M204["#15 M2-04\nDurable persistent task queue"]
@@ -69,9 +69,9 @@ flowchart TD
     M212 --> M213
 ```
 
-### Implementation order
+### Dependency rationale
 
-Serialize changes to shared reducers and storage contracts. Limit concurrent work to three agents with separate worktrees and non-overlapping files.
+Changes to shared reducers and storage contracts were serialized. Reviewers checked the integrated diff after each base update.
 
 1. **Ownership (#16) → action identity (#18).** The first claim supplies an initial lease. Enforce renewal, expiry and fencing before workers can write action intent or outcomes. Validate ownership inside the same transaction as each mutation.
 2. **Retry scheduling (#21) → recovery (#19).** Persist attempts, deadlines and budgets before recovery can safely schedule another attempt. Validate checkpoint prefixes and apply later events. Leave unknown non-idempotent outcomes for explicit reconciliation.

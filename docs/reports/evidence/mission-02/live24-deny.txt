@@ -1,0 +1,105 @@
+warning[duplicate]: found 2 duplicate entries for crate 'windows-link'
+   ┌─ <WORKSPACE>/Cargo.lock:87:1
+   │
+87 │ ╭ windows-link 0.2.1 registry+https://github.com/rust-lang/crates.io-index
+88 │ │ windows-link 0.101.0 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰──────────────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ windows-link v0.2.1
+     └── windows-sys v0.61.2
+         ├── errno v0.3.15
+         │   └── rustix v1.1.7
+         │       └── tempfile v3.27.0
+         │           ├── ak-cli v0.1.0
+         │           ├── (dev) ak-runtime v0.1.0
+         │           │   └── ak-cli v0.1.0 (*)
+         │           ├── (dev) ak-store v0.1.0
+         │           │   ├── ak-cli v0.1.0 (*)
+         │           │   └── (dev) ak-runtime v0.1.0 (*)
+         │           ├── proptest v1.12.0
+         │           │   ├── (dev) ak-core v0.1.0
+         │           │   │   ├── ak-cli v0.1.0 (*)
+         │           │   │   ├── ak-runtime v0.1.0 (*)
+         │           │   │   └── ak-store v0.1.0 (*)
+         │           │   └── (dev) ak-runtime v0.1.0 (*)
+         │           └── rusty-fork v0.3.1
+         │               └── proptest v1.12.0 (*)
+         └── tempfile v3.27.0 (*)
+   ├ windows-link v0.101.0
+     └── windows-sys v0.101.0
+         ├── anstyle-query v1.1.6
+         │   └── anstream v1.0.1
+         │       └── clap_builder v4.6.10
+         │           └── clap v4.6.10
+         │               └── ak-cli v0.1.0
+         ├── anstyle-wincon v3.0.12
+         │   └── anstream v1.0.1 (*)
+         └── rustix v1.1.7
+             └── tempfile v3.27.0
+                 ├── ak-cli v0.1.0 (*)
+                 ├── (dev) ak-runtime v0.1.0
+                 │   └── ak-cli v0.1.0 (*)
+                 ├── (dev) ak-store v0.1.0
+                 │   ├── ak-cli v0.1.0 (*)
+                 │   └── (dev) ak-runtime v0.1.0 (*)
+                 ├── proptest v1.12.0
+                 │   ├── (dev) ak-core v0.1.0
+                 │   │   ├── ak-cli v0.1.0 (*)
+                 │   │   ├── ak-runtime v0.1.0 (*)
+                 │   │   └── ak-store v0.1.0 (*)
+                 │   └── (dev) ak-runtime v0.1.0 (*)
+                 └── rusty-fork v0.3.1
+                     └── proptest v1.12.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-sys'
+   ┌─ <WORKSPACE>/Cargo.lock:89:1
+   │
+89 │ ╭ windows-sys 0.61.2 registry+https://github.com/rust-lang/crates.io-index
+90 │ │ windows-sys 0.101.0 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ windows-sys v0.61.2
+     ├── errno v0.3.15
+     │   └── rustix v1.1.7
+     │       └── tempfile v3.27.0
+     │           ├── ak-cli v0.1.0
+     │           ├── (dev) ak-runtime v0.1.0
+     │           │   └── ak-cli v0.1.0 (*)
+     │           ├── (dev) ak-store v0.1.0
+     │           │   ├── ak-cli v0.1.0 (*)
+     │           │   └── (dev) ak-runtime v0.1.0 (*)
+     │           ├── proptest v1.12.0
+     │           │   ├── (dev) ak-core v0.1.0
+     │           │   │   ├── ak-cli v0.1.0 (*)
+     │           │   │   ├── ak-runtime v0.1.0 (*)
+     │           │   │   └── ak-store v0.1.0 (*)
+     │           │   └── (dev) ak-runtime v0.1.0 (*)
+     │           └── rusty-fork v0.3.1
+     │               └── proptest v1.12.0 (*)
+     └── tempfile v3.27.0 (*)
+   ├ windows-sys v0.101.0
+     ├── anstyle-query v1.1.6
+     │   └── anstream v1.0.1
+     │       └── clap_builder v4.6.10
+     │           └── clap v4.6.10
+     │               └── ak-cli v0.1.0
+     ├── anstyle-wincon v3.0.12
+     │   └── anstream v1.0.1 (*)
+     └── rustix v1.1.7
+         └── tempfile v3.27.0
+             ├── ak-cli v0.1.0 (*)
+             ├── (dev) ak-runtime v0.1.0
+             │   └── ak-cli v0.1.0 (*)
+             ├── (dev) ak-store v0.1.0
+             │   ├── ak-cli v0.1.0 (*)
+             │   └── (dev) ak-runtime v0.1.0 (*)
+             ├── proptest v1.12.0
+             │   ├── (dev) ak-core v0.1.0
+             │   │   ├── ak-cli v0.1.0 (*)
+             │   │   ├── ak-runtime v0.1.0 (*)
+             │   │   └── ak-store v0.1.0 (*)
+             │   └── (dev) ak-runtime v0.1.0 (*)
+             └── rusty-fork v0.3.1
+                 └── proptest v1.12.0 (*)
+
+advisories ok, bans ok, licenses ok, sources ok

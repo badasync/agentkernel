@@ -3,16 +3,17 @@
 **Last updated:** 2027-01-01\
 **Official repository:** `https://github.com/badasync/agentkernel`  
 **Original baseline on `main`:** `24cd91f06e264972c5d14c0b9f4b3d1a6c192f58` (sanitized from local `11f559e` before initial push; 12 `/home/<user>/Desktop/agentkernel` path lines replaced with `<WORKSPACE>` in 5 saved verification logs)\
-**Active milestone:** Mission 02 — Durable Execution Engine
+**Latest verified milestone:** Mission 02 — Durable Execution Engine
 
 ## Milestones
 
 | Milestone | Status | Notes |
 |---|---|---|
 | Mission 01 — Flight Recorder Foundation | `VERIFIED` | [Seven gates closed](../reports/MISSION-01-REPORT.md#final-verification) at the Mission 01 closeout |
-| Mission 02 — Durable Execution Engine | `IN PROGRESS` | 13 of 13 tasks implemented. Final review, CI and release verification remain open. See [TASK-GRAPH.md](TASK-GRAPH.md) |
+| Mission 02 — Durable Execution Engine | `VERIFIED` | [13 of 13 tasks](TASK-GRAPH.md) for deterministic local mock workflows |
+| Mission 03 — Providers and controlled tools | `PROPOSED` | [Design only](../reports/MISSION-03-PROPOSAL.md) |
 
-The original seven-task baseline at `5f025b5` passed 69 tests locally on stable Rust. The final acceptance record will include both toolchains and hosted verification.
+The original seven-task baseline at `5f025b5` passed 69 tests locally on stable Rust. The [integrated implementation](../reports/MISSION-02-VERIFICATION.md) passed 98 tests each on stable and Rust 1.90.0 locally, all eight required hosted checks and a non-publication release dry run.
 
 ## Crates (v0.1.0, unreleased)
 
