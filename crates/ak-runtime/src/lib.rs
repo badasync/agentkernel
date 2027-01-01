@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod redaction;
+pub mod timing;
 
 use ak_core::{
     CorrelationId, EventEnvelope, EventError, EventId, EventPayload, EventStore, RunId,
