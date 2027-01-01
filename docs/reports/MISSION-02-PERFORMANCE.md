@@ -2,8 +2,8 @@
 
 ## Scope and reproduction
 
-This baseline measures the store at `a613035` with the benchmark in this
-change. One case measures reopening and reclaiming expired, unstarted leases.
+This baseline measures the integrated recovery, cancellation and targeted claim code
+with the benchmark in this change. One case measures reopening and reclaiming expired, unstarted leases.
 Another recovers a pure action after abrupt subprocess exit.
 
 ```sh
@@ -57,43 +57,42 @@ systems use the platform process profiler for peak RSS.
 | Metric | Trial 1 | Trial 2 | Trial 3 | Trial 4 | Trial 5 | Median |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `empty_bytes` | 73728 | 73728 | 73728 | 73728 | 73728 | 73728 |
-| `v1_append_per_s` | 759 | 806 | 491 | 385 | 331 | 491 |
-| `v1_replay_per_s` | 768572 | 766941 | 175092 | 170399 | 405010 | 405010 |
+| `v1_append_per_s` | 625 | 635 | 611 | 618 | 642 | 625 |
+| `v1_replay_per_s` | 559033 | 785179 | 637210 | 510003 | 722004 | 637210 |
 | `after_append_bytes` | 561152 | 561152 | 561152 | 561152 | 561152 | 561152 |
-| `submit_p50_us` | 1053.56 | 1061.80 | 1477.89 | 1519.63 | 1475.38 | 1475.38 |
-| `submit_p95_us` | 2036.25 | 1900.62 | 5255.43 | 5737.84 | 5403.93 | 5255.43 |
-| `dedup_p50_us` | 1030.87 | 1020.88 | 1032.71 | 1047.61 | 1051.14 | 1032.71 |
-| `dedup_p95_us` | 1803.04 | 1360.59 | 2474.49 | 2958.45 | 3768.47 | 2474.49 |
-| `submit_per_s` | 789 | 794 | 456 | 419 | 464 | 464 |
-| `after_submit_bytes` | 839680 | 839680 | 839680 | 561152 | 561152 | 839680 |
-| `checkpoint_p50_us` | 3062.85 | 2641.61 | 3417.32 | 5056.86 | 6109.69 | 3417.32 |
-| `checkpoint_p95_us` | 9332.10 | 3850.92 | 7121.18 | 10179.35 | 8956.69 | 8956.69 |
-| `after_checkpoint_bytes` | 1675264 | 1675264 | 1675264 | 1118208 | 1118208 | 1675264 |
-| `verified_reopen_us` | 23701.91 | 17813.03 | 30671.90 | 27169.33 | 65094.52 | 27169.33 |
-| `reclaim_us` | 1725.11 | 1422.56 | 2564.05 | 1703.41 | 9860.66 | 1725.11 |
-| `reopen_and_reclaim_us` | 25427.02 | 19235.60 | 33235.95 | 28872.74 | 74955.18 | 28872.74 |
-| `final_bytes` | 1675264 | 1658880 | 1675264 | 1110016 | 1118208 | 1658880 |
-| `claim_1_per_s` | 835 | 759 | 341 | 289 | 391 | 391 |
-| `claim_1_p50_us` | 1034.88 | 1071.02 | 1751.04 | 1999.84 | 1696.85 | 1696.85 |
-| `claim_1_p95_us` | 1869.86 | 2246.19 | 6541.02 | 8625.18 | 5814.79 | 5814.79 |
-| `claim_4_per_s` | 808 | 647 | 336 | 353 | 395 | 395 |
-| `claim_4_p50_us` | 1080.49 | 1245.34 | 3435.01 | 3477.62 | 3042.50 | 3042.50 |
-| `claim_4_p95_us` | 14970.44 | 19387.29 | 34254.70 | 31041.77 | 26369.39 | 26369.39 |
-| `crash_recovery_us` | 9848.98 | 12590.43 | 19202.27 | 16001.63 | 14332.38 | 14332.38 |
-| `peak_rss_kib` | 6004 | 6120 | 6200 | 6300 | 5972 | 6120 |
+| `submit_p50_us` | 1501.71 | 1373.13 | 1382.44 | 1438.52 | 1365.75 | 1382.44 |
+| `submit_p95_us` | 3078.74 | 2358.26 | 2500.41 | 2837.25 | 2372.05 | 2500.41 |
+| `dedup_p50_us` | 1380.01 | 1336.66 | 1349.98 | 1356.00 | 1357.91 | 1356.00 |
+| `dedup_p95_us` | 1818.43 | 1725.73 | 1748.00 | 1705.54 | 1744.59 | 1744.59 |
+| `submit_per_s` | 549 | 635 | 635 | 590 | 655 | 635 |
+| `after_submit_bytes` | 839680 | 839680 | 561152 | 839680 | 835584 | 839680 |
+| `checkpoint_p50_us` | 4548.63 | 2823.24 | 2813.51 | 2773.85 | 2564.99 | 2813.51 |
+| `checkpoint_p95_us` | 11321.34 | 4878.09 | 3913.67 | 3408.17 | 3802.94 | 3913.67 |
+| `after_checkpoint_bytes` | 1675264 | 1675264 | 1118208 | 1675264 | 1667072 | 1675264 |
+| `verified_reopen_us` | 27806.08 | 24119.97 | 23102.75 | 24420.97 | 19355.78 | 24119.97 |
+| `reclaim_us` | 2090.42 | 1677.90 | 2067.75 | 1629.07 | 1441.24 | 1677.90 |
+| `reopen_and_reclaim_us` | 29896.51 | 25797.88 | 25170.51 | 26050.04 | 20797.02 | 25797.88 |
+| `final_bytes` | 1675264 | 1675264 | 1118208 | 1675264 | 1658880 | 1675264 |
+| `claim_1_per_s` | 374 | 664 | 620 | 616 | 648 | 620 |
+| `claim_1_p50_us` | 1767.21 | 1362.78 | 1384.15 | 1421.37 | 1366.97 | 1384.15 |
+| `claim_1_p95_us` | 6408.40 | 2335.55 | 2452.82 | 2714.77 | 2381.23 | 2452.82 |
+| `claim_4_per_s` | 606 | 605 | 594 | 640 | 618 | 606 |
+| `claim_4_p50_us` | 1502.89 | 1471.31 | 1513.95 | 1421.91 | 1448.40 | 1471.31 |
+| `claim_4_p95_us` | 19260.76 | 19919.66 | 19696.84 | 19264.09 | 19970.69 | 19696.84 |
+| `crash_recovery_us` | 11656.32 | 12155.69 | 67423.72 | 12015.28 | 11892.05 | 12015.28 |
+| `peak_rss_kib` | 6080 | 6344 | 6108 | 6032 | 6332 | 6108 |
 
 The suffix `_us` denotes microseconds. Rates count events, submissions or
 claims per second. Logical file lengths can change in chunks as redb
-allocates pages. The final database grew by 1,036,288 to 1,601,536 bytes
+allocates pages. The final database grew by 1,044,480 to 1,601,536 bytes
 from initialization.
 
 ## Interpretation
 
-The four-thread p95 claim time exceeded the single-thread p95 in each
-trial. Median throughput was similar at 395 and 391 claims per second.
-Longer queueing at a single writer can affect tail latency. Reopening and
-validating the mixed database took longer than the requeue transaction
-in every trial. The two recovery workloads use different history sizes.
+The four-thread claim benchmark includes time waiting for the single writer.
+Tail latency and throughput depend on host load. Verified reopen includes
+validation of the mixed database. Crash recovery uses a smaller database
+with one unfinished action and excludes waiting for the lease to expire.
 
 The results cover a shared Linux machine and small, warm-cache datasets.
 They cannot predict cold restarts, operator reconciliation latency, power
