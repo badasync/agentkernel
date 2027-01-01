@@ -4,6 +4,7 @@ mod actions;
 mod checkpoint;
 mod limits;
 mod queue;
+mod recovery;
 mod retry;
 pub use queue::{MAX_ACTIVE_LEASES, TASK_CAPACITY};
 mod worker;

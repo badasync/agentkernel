@@ -42,3 +42,10 @@ pub enum Outcome {
     Failed,
     Ambiguous,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Resolution {
+    Completed,
+    Failed,
+    Retry,
+}

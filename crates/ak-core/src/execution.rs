@@ -168,6 +168,16 @@ pub enum ExecutionPayload {
         input: MockAction,
         fingerprint: [u8; 32],
     },
+    OutcomeUnknown {
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+    },
+    Reconciled {
+        task_id: TaskId,
+        attempt: AttemptId,
+        resolution: crate::action::Resolution,
+    },
     ActionStarted {
         task_id: TaskId,
         lease: Lease,
@@ -497,6 +507,10 @@ impl ExecutionProjection {
         )?)
     }
 
+    pub fn awaiting_reconciliation(&self) -> bool {
+        self.tasks().any(|t| t.state == TaskState::Ambiguous)
+    }
+
     pub fn settlement(&self) -> Option<ExecutionPayload> {
         if self.tasks.is_empty()
             || !self
@@ -605,6 +619,17 @@ impl ExecutionProjection {
         {
             return Err(ExecutionError::Transition);
         }
+        if self.awaiting_reconciliation()
+            && matches!(
+                event.payload,
+                TaskClaimed { .. }
+                    | ActionStarted { .. }
+                    | ActionProposed { .. }
+                    | TaskQueued { .. }
+            )
+        {
+            return Err(ExecutionError::Transition);
+        }
         let overdue = self.deadline_reached(event.timestamp_utc);
         if overdue
             && matches!(
@@ -615,6 +640,72 @@ impl ExecutionProjection {
             return Err(ExecutionError::Transition);
         }
         let next = match (self.state, event.payload) {
+            (
+                Running,
+                OutcomeUnknown {
+                    task_id,
+                    lease,
+                    attempt,
+                },
+            ) => {
+                let action = self.action(task_id).ok_or(ExecutionError::Transition)?;
+                let t = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if t.state != TaskState::InFlight(lease)
+                    || !action.input.non_idempotent
+                    || action.latest != Some(attempt)
+                    || event.timestamp_utc < lease.expires_at
+                {
+                    return Err(ExecutionError::Transition);
+                }
+                t.state = TaskState::Ambiguous;
+                Running
+            }
+            (
+                Running,
+                Reconciled {
+                    task_id,
+                    attempt,
+                    resolution,
+                },
+            ) => {
+                use crate::action::Resolution;
+                let action = self
+                    .actions
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                let t = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if t.state != TaskState::Ambiguous || action.latest != Some(attempt) {
+                    return Err(ExecutionError::Transition);
+                }
+                t.state = match resolution {
+                    Resolution::Completed => {
+                        action.completion = Some(event.event_id);
+                        TaskState::Completed
+                    }
+                    Resolution::Failed => TaskState::Failed,
+                    Resolution::Retry => {
+                        if overdue
+                            || self
+                                .retry_config
+                                .is_none_or(|c| action.attempts >= c.policy.max_attempts)
+                        {
+                            return Err(ExecutionError::Transition);
+                        }
+                        self.remaining_retries = self
+                            .remaining_retries
+                            .checked_sub(1)
+                            .ok_or(ExecutionError::Transition)?;
+                        TaskState::Queued
+                    }
+                };
+                Running
+            }
             (
                 Running,
                 RetryConfigured {
