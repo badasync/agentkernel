@@ -6,6 +6,7 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Restart recovery and attempt-bound reconciliation of unknown outcomes (#19).
 - Deadline-aware retry scheduling with full jitter and persistent workflow budgets (#21).
 - Durable logical mock actions, attempt identities and completed-parent continuations (#18).
 - Lease renewal, guarded worker checkpoints and monotonic fencing on reclaim (#16).

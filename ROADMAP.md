@@ -16,8 +16,8 @@ Status reflects this repository, not a release or adoption claim.
 
 ## M2 — Durable execution: in progress
 
-- **Implemented (8/13)** — architecture, versioned execution events, bounded storage, FIFO admission, validated snapshots, worker fencing and renewal, workflow-scoped action identity, persistent retry budgets.
-- **Next** — Next is recovery and reconciliation (#19). See the [task graph](docs/engineering/TASK-GRAPH.md).
+- **Implemented (9/13)** — architecture, versioned execution events, bounded storage, FIFO admission, validated snapshots, worker fencing and renewal, workflow-scoped action identity, persistent retry budgets, recovery and reconciliation.
+- **Next** — Next is cooperative cancellation (#22). See the [task graph](docs/engineering/TASK-GRAPH.md).
 - No automatic repetition of ambiguous external outcomes and no exactly-once claim for arbitrary tools.
 
 ## M3 — Providers and policy-controlled tools: proposed
