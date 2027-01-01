@@ -5,6 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::{
+    AttemptId,
+    action::{ActionRecord, MockAction, Outcome},
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::{OffsetDateTime, UtcOffset};
@@ -110,6 +114,10 @@ pub struct Lease {
 pub enum TaskState {
     Queued,
     Leased(Lease),
+    InFlight(Lease),
+    Completed,
+    Failed,
+    Ambiguous,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -134,6 +142,23 @@ pub enum ExecutionPayload {
         checkpoint_id: crate::CheckpointId,
         last_sequence: u64,
         snapshot_digest: [u8; 32],
+    },
+    ActionProposed {
+        task_id: TaskId,
+        action_id: ActionId,
+        input: MockAction,
+        fingerprint: [u8; 32],
+    },
+    ActionStarted {
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+    },
+    ActionFinished {
+        task_id: TaskId,
+        lease: Lease,
+        attempt: AttemptId,
+        outcome: Outcome,
     },
     TaskQueued {
         task_id: TaskId,
@@ -251,7 +276,16 @@ impl ExecutionEvent {
             {
                 return Err(ExecutionError::Identity);
             }
-            ExecutionPayload::TaskQueued { task_id, action_id }
+            ExecutionPayload::ActionProposed {
+                input, fingerprint, ..
+            } if fingerprint != input.fingerprint() => return Err(ExecutionError::Identity),
+            ExecutionPayload::ActionStarted { attempt, .. } if !valid_id(attempt.as_uuid()) => {
+                return Err(ExecutionError::Identity);
+            }
+            ExecutionPayload::ActionProposed {
+                task_id, action_id, ..
+            }
+            | ExecutionPayload::TaskQueued { task_id, action_id }
                 if !valid_id(task_id.as_uuid()) || !valid_id(action_id.as_uuid()) =>
             {
                 return Err(ExecutionError::Identity);
@@ -331,6 +365,8 @@ pub struct ExecutionProjection {
     cancellation: CancellationState,
     seen: BTreeSet<EventId>,
     tasks: BTreeMap<TaskId, Task>,
+    actions: BTreeMap<TaskId, ActionRecord>,
+    attempts: BTreeSet<AttemptId>,
     fences: BTreeMap<TaskId, u64>,
     checkpoints: BTreeSet<crate::CheckpointId>,
     last_event_id: EventId,
@@ -370,6 +406,8 @@ impl ExecutionProjection {
             cancellation: CancellationState::None,
             seen: BTreeSet::from([event.event_id]),
             tasks: BTreeMap::new(),
+            actions: BTreeMap::new(),
+            attempts: BTreeSet::new(),
             fences: BTreeMap::new(),
             checkpoints: BTreeSet::new(),
             last_event_id: event.event_id,
@@ -384,6 +422,23 @@ impl ExecutionProjection {
         self.tasks.get(&id).copied()
     }
 
+    pub fn action(&self, id: TaskId) -> Option<ActionRecord> {
+        self.actions.get(&id).copied()
+    }
+    pub fn settlement(&self) -> Option<ExecutionPayload> {
+        if self.tasks.is_empty()
+            || !self
+                .tasks()
+                .all(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
+        {
+            return None;
+        }
+        Some(if self.tasks().any(|t| t.state == TaskState::Failed) {
+            ExecutionPayload::RunFailed {}
+        } else {
+            ExecutionPayload::RunCompleted {}
+        })
+    }
     pub fn next_fence(&self, task_id: TaskId) -> Result<u64, ExecutionError> {
         self.fences
             .get(&task_id)
@@ -397,9 +452,9 @@ impl ExecutionProjection {
     pub fn owns(&self, task_id: TaskId, lease: Lease, now: OffsetDateTime) -> bool {
         lease.expires_at.offset() == UtcOffset::UTC
             && now < lease.expires_at
-            && self
-                .task(task_id)
-                .is_some_and(|t| t.state == TaskState::Leased(lease))
+            && self.task(task_id).is_some_and(
+                |t| matches!(t.state,TaskState::Leased(l)|TaskState::InFlight(l) if l==lease),
+            )
     }
 
     pub fn workflow_id(&self) -> WorkflowId {
@@ -459,18 +514,17 @@ impl ExecutionProjection {
 
         use ExecutionPayload::*;
         use ExecutionState::*;
-        // Until task settlement is implemented, no outstanding task can
-        // disappear behind a terminal run or be bypassed by cancellation.
         if !self.tasks.is_empty()
-            && !matches!(
+            && matches!(
                 event.payload,
-                TaskQueued { .. }
-                    | TaskClaimed { .. }
-                    | CheckpointSaved { .. }
-                    | WorkerCheckpointSaved { .. }
-                    | LeaseRenewed { .. }
-                    | LeaseExpired { .. }
+                RunCompleted {}
+                    | RunFailed {}
+                    | RunCancelled {}
+                    | CancellationRequested {}
+                    | RunSuspended {}
+                    | RunReconciled {}
             )
+            && self.settlement() != Some(event.payload)
         {
             return Err(ExecutionError::Transition);
         }
@@ -502,11 +556,27 @@ impl ExecutionProjection {
                 }
                 Running
             }
-            (Running, TaskQueued { task_id, action_id })
-                if self.tasks.len() < crate::checkpoint::MAX_RUN_STEPS
-                    && !self.tasks.contains_key(&task_id)
-                    && !self.tasks.values().any(|t| t.action_id == action_id) =>
+            (
+                Running,
+                ActionProposed {
+                    task_id, action_id, ..
+                }
+                | TaskQueued { task_id, action_id },
+            ) if self.tasks.len() < crate::checkpoint::MAX_RUN_STEPS
+                && !self.tasks.contains_key(&task_id)
+                && !self.tasks.values().any(|t| t.action_id == action_id) =>
             {
+                let input = match event.payload {
+                    ActionProposed { input, .. } => input,
+                    _ => MockAction::default(),
+                };
+                self.actions.insert(
+                    task_id,
+                    ActionRecord {
+                        input,
+                        ..Default::default()
+                    },
+                );
                 self.tasks.insert(
                     task_id,
                     Task {
@@ -517,6 +587,61 @@ impl ExecutionProjection {
                         state: TaskState::Queued,
                     },
                 );
+                Running
+            }
+            (
+                Running,
+                ActionStarted {
+                    task_id,
+                    lease,
+                    attempt,
+                },
+            ) if self.owns(task_id, lease, event.timestamp_utc) => {
+                let t = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                let a = self
+                    .actions
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                let count = a.attempts.checked_add(1).ok_or(ExecutionError::Limit)?;
+                if t.state != TaskState::Leased(lease) || !self.attempts.insert(attempt) {
+                    return Err(ExecutionError::Transition);
+                }
+                a.latest = Some(attempt);
+                a.attempts = count;
+                t.state = TaskState::InFlight(lease);
+                Running
+            }
+            (
+                Running,
+                ActionFinished {
+                    task_id,
+                    lease,
+                    attempt,
+                    outcome,
+                },
+            ) if self.owns(task_id, lease, event.timestamp_utc) => {
+                let t = self
+                    .tasks
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                let a = self
+                    .actions
+                    .get_mut(&task_id)
+                    .ok_or(ExecutionError::Transition)?;
+                if t.state != TaskState::InFlight(lease) || a.latest != Some(attempt) {
+                    return Err(ExecutionError::Transition);
+                }
+                t.state = match outcome {
+                    Outcome::Completed => {
+                        a.completion = Some(event.event_id);
+                        TaskState::Completed
+                    }
+                    Outcome::Failed => TaskState::Failed,
+                    Outcome::Ambiguous => TaskState::Ambiguous,
+                };
                 Running
             }
             (Running, TaskClaimed { task_id, lease }) => {
@@ -548,10 +673,15 @@ impl ExecutionProjection {
                     .tasks
                     .get_mut(&task_id)
                     .ok_or(ExecutionError::Transition)?;
-                task.state = TaskState::Leased(Lease {
+                let renewed = Lease {
                     expires_at,
                     ..lease
-                });
+                };
+                task.state = if matches!(task.state, TaskState::InFlight(_)) {
+                    TaskState::InFlight(renewed)
+                } else {
+                    TaskState::Leased(renewed)
+                };
                 Running
             }
             (Running, LeaseExpired { task_id, lease })
@@ -602,7 +732,7 @@ impl ExecutionProjection {
 #[derive(Debug, PartialEq)]
 pub enum RecordedRun {
     V1(Box<crate::RunProjection>),
-    V2(ExecutionProjection),
+    V2(Box<ExecutionProjection>),
 }
 
 impl RecordedRun {
@@ -646,7 +776,7 @@ impl RecordedRun {
                 if !run.state.is_terminal() {
                     return Err(ExecutionError::Incomplete);
                 }
-                Ok(Self::V2(run))
+                Ok(Self::V2(Box::new(run)))
             }
         }
     }

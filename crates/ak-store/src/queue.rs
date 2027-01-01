@@ -26,8 +26,12 @@ const MAX_ROW_BYTES: usize = 1024;
 #[derive(Default)]
 pub(crate) struct Queue {
     pub(super) checkpoints: BTreeMap<ak_core::CheckpointId, (RunId, u64, [u8; 32])>,
+    pub(crate) keys: BTreeMap<ak_core::IdempotencyKey, TaskId>,
+    pub(crate) current: BTreeMap<WorkflowId, RunId>,
+    attempts: BTreeSet<ak_core::AttemptId>,
     runs: BTreeMap<RunId, ExecutionProjection>,
     events: BTreeSet<EventId>,
+    outstanding: BTreeSet<TaskId>,
     owners: BTreeMap<TaskId, RunId>,
     ready: VecDeque<TaskId>,
 }
@@ -41,7 +45,7 @@ impl Queue {
         self.runs.get(&id)
     }
 
-    fn task(&self, id: TaskId) -> Option<Task> {
+    pub(crate) fn task(&self, id: TaskId) -> Option<Task> {
         self.run(*self.owners.get(&id)?)?.task(id)
     }
 
@@ -67,7 +71,7 @@ impl Queue {
             .values()
             .flat_map(|run| run.tasks())
             .filter_map(|task| match task.state {
-                TaskState::Leased(lease) => Some((*task, lease)),
+                TaskState::Leased(lease) | TaskState::InFlight(lease) => Some((*task, lease)),
                 _ => None,
             })
     }
@@ -133,28 +137,35 @@ impl Queue {
         if let Payload::RunCreated {
             workflow_id,
             parent_run_id,
-            ..
+            root_run_id,
         } = event.payload
         {
-            if self.runs.len() >= TASK_CAPACITY {
-                return Err(StoreError::QueueFull);
-            }
-            // Root dispatch only. A continuation needs explicit supersession.
-            if parent_run_id.is_some()
-                || self.runs.contains_key(&id)
-                || self
-                    .runs
-                    .values()
-                    .any(|run| run.workflow_id() == workflow_id)
+            if self.runs.contains_key(&id)
+                || self.current.get(&workflow_id).copied() != parent_run_id
             {
                 return Err(StoreError::IdentityConflict);
             }
+            if let Some(parent) = parent_run_id {
+                let previous = self.run(parent).ok_or_else(damaged)?;
+                if previous.state() != ak_core::execution::ExecutionState::Completed
+                    || previous.root_run_id() != root_run_id
+                {
+                    return Err(StoreError::IdentityConflict);
+                }
+            }
+            self.current.insert(workflow_id, id);
             self.runs
                 .insert(id, ExecutionProjection::start(event, MAX_ROWS)?);
             return Ok(());
         }
         let run = self.runs.get_mut(&id).ok_or_else(damaged)?;
         run.apply(event)?;
+        for task in run
+            .tasks()
+            .filter(|t| matches!(t.state, TaskState::Completed | TaskState::Failed))
+        {
+            self.outstanding.remove(&task.task_id);
+        }
         match event.payload {
             Payload::RunStarted {} => {}
             Payload::LeaseRenewed { .. } => {}
@@ -181,10 +192,27 @@ impl Queue {
                     return Err(damaged());
                 }
             }
-            Payload::TaskQueued { task_id, .. } => {
-                if self.owners.len() >= TASK_CAPACITY {
+            Payload::ActionStarted { attempt, .. } => {
+                if !self.attempts.insert(attempt) {
+                    return Err(StoreError::IdentityConflict);
+                }
+            }
+            Payload::ActionFinished { .. } | Payload::RunCompleted {} | Payload::RunFailed {} => {}
+            Payload::ActionProposed {
+                task_id, action_id, ..
+            }
+            | Payload::TaskQueued { task_id, action_id } => {
+                if self
+                    .keys
+                    .insert(super::actions::key(run.workflow_id(), action_id), task_id)
+                    .is_some()
+                {
+                    return Err(StoreError::IdentityConflict);
+                }
+                if self.outstanding.len() >= TASK_CAPACITY {
                     return Err(StoreError::QueueFull);
                 }
+                self.outstanding.insert(task_id);
                 if self.owners.insert(task_id, id).is_some() {
                     return Err(StoreError::IdentityConflict);
                 }
@@ -196,6 +224,18 @@ impl Queue {
                 }
             }
             _ => return Err(damaged()),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn settle(
+        &mut self,
+        tx: &WriteTransaction,
+        id: RunId,
+        now: OffsetDateTime,
+    ) -> Result<(), StoreError> {
+        if let Some(payload) = self.run(id).ok_or_else(damaged)?.settlement() {
+            self.append(tx, id, now, payload)?;
         }
         Ok(())
     }
@@ -312,12 +352,16 @@ impl RedbEventStore {
             if let Some(task) = queue.task(task_id) {
                 if (task.workflow_id, task.run_id, task.action_id)
                     == (workflow_id, run_id, action_id)
+                    && queue
+                        .run(run_id)
+                        .and_then(|r| r.action(task_id))
+                        .is_some_and(|a| a.input == Default::default())
                 {
                     return Ok(task);
                 }
                 return Err(StoreError::IdentityConflict);
             }
-            if queue.owners.len() >= TASK_CAPACITY {
+            if queue.outstanding.len() >= TASK_CAPACITY {
                 return Err(StoreError::QueueFull);
             }
             let now = self.now();
@@ -384,7 +428,9 @@ impl RedbEventStore {
             let now = self.now();
             let expired: Vec<_> = queue
                 .leased()
-                .filter(|(_, lease)| now >= lease.expires_at)
+                .filter(|(task, lease)| {
+                    matches!(task.state, TaskState::Leased(_)) && now >= lease.expires_at
+                })
                 .collect();
             for &(task, lease) in &expired {
                 queue.append(

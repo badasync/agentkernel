@@ -6,6 +6,7 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Durable logical mock actions, attempt identities and completed-parent continuations (#18).
 - Lease renewal, guarded worker checkpoints and monotonic fencing on reclaim (#16).
 - Versioned execution journal and reducer alongside readable v1 flight recorder histories.
 - Bounded append operations, paginated reads, verified projection reuse and a dedicated storage worker.
