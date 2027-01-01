@@ -95,5 +95,24 @@ fn snapshot_limit_rolls_back_the_body_and_marker_together() {
     drop(db);
     let db = RedbEventStore::open(&path).unwrap();
     assert_eq!(db.checkpoints(run).unwrap().len(), 256);
-    assert!(db.claim_task(WorkerId::new()).unwrap().is_some());
+    let task = db.claim_task(WorkerId::new()).unwrap().unwrap();
+    let TaskState::Leased(lease) = task.state else {
+        panic!()
+    };
+    let attempt = db.start_action(task.task_id, lease).unwrap();
+    assert_eq!(db.try_save_checkpoint(run).unwrap(), None);
+    db.finish_with_checkpoint(
+        task.task_id,
+        lease,
+        attempt,
+        ak_core::action::Outcome::Completed,
+    )
+    .unwrap();
+    drop(db);
+    let db = RedbEventStore::open(&path).unwrap();
+    assert_eq!(db.checkpoints(run).unwrap().len(), 256);
+    assert_eq!(
+        db.execution(run).unwrap().state(),
+        ak_core::execution::ExecutionState::Completed
+    );
 }
