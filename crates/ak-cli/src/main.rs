@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod durable;
+
 #[cfg(test)]
 mod output_tests;
 
@@ -19,7 +21,7 @@ use clap::{Parser, Subcommand};
     name = "agent-kernel",
     version,
     about = "The Rust-native execution kernel for autonomous AI agents",
-    long_about = "Record a local mock agent run, inspect its persistent event history, export it, and replay it offline without model or tool execution.",
+    long_about = "Run durable local mock actions or record a demo. Inspect and replay recorded events offline without API keys or external tools.",
     color = clap::ColorChoice::Never
 )]
 struct Cli {
@@ -37,14 +39,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(flatten)]
+    Durable(durable::Commands),
     /// Record a deterministic local mock run; no API key or network is required
     Demo {
         /// Emit the resulting run projection as JSON
         #[arg(long)]
         json: bool,
     },
-    /// List recorded runs in deterministic start-time order
+    /// List flight recorder demos or durable run IDs
     List {
+        /// Show durable run IDs in UUID order, including unfinished runs
+        #[arg(long)]
+        durable: bool,
         /// Emit a JSON array
         #[arg(long)]
         json: bool,
@@ -65,7 +72,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Export validated, versioned events as JSON Lines
+    /// Export validated flight recorder events as JSON Lines
     Export {
         /// Full UUID of the run
         run_id: RunId,
@@ -78,6 +85,14 @@ enum Command {
 #[derive(Debug, thiserror::Error)]
 enum CliError {
     #[error(transparent)]
+    Store(#[from] ak_core::StoreError),
+    #[error("cannot replay execution: {0}")]
+    Execution(#[from] ak_core::execution::ExecutionError),
+    #[error("invalid workflow script: {0}")]
+    Script(String),
+    #[error("cannot open database {0}. Check --db or submit a workflow first")]
+    MissingDatabase(PathBuf),
+    #[error(transparent)]
     Runtime(#[from] RuntimeError),
     #[error("output failed: {0}")]
     Io(#[from] io::Error),
@@ -89,10 +104,9 @@ enum CliError {
     MissingRunId,
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     initialize_tracing();
-    match execute(Cli::parse()).await {
+    match execute(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let _ = write_stderr(format!("error: {error}\n"));
@@ -101,13 +115,16 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn execute(cli: Cli) -> Result<(), CliError> {
+fn execute(cli: Cli) -> Result<(), CliError> {
     let database_path = cli.db.unwrap_or_else(default_database_path);
     match cli.command {
+        Command::Durable(cmd) => return durable::execute(cmd, &database_path),
         Command::Demo { json } => {
             let store = RedbEventStore::open(&database_path).map_err(RuntimeError::from)?;
             let recorder = FlightRecorder::new(store);
-            let projection = recorder.record_demo().await?;
+            let projection = tokio::runtime::Builder::new_current_thread()
+                .build()?
+                .block_on(recorder.record_demo())?;
             if json {
                 write_stdout(serde_json::to_string_pretty(&projection)? + "\n")?;
             } else {
@@ -121,9 +138,20 @@ async fn execute(cli: Cli) -> Result<(), CliError> {
                 ))?;
             }
         }
-        Command::List { json } => {
+        Command::List { json, durable } => {
             let store =
                 RedbEventStore::open_read_only(&database_path).map_err(RuntimeError::from)?;
+            if durable {
+                let ids = store.execution_ids()?;
+                if json {
+                    write_stdout(serde_json::to_string_pretty(&ids)? + "\n")?;
+                } else {
+                    for id in ids {
+                        write_stdout(format!("{id}\n"))?;
+                    }
+                }
+                return Ok(());
+            }
             let summaries = FlightRecorder::new(store).list()?;
             if json {
                 write_stdout(serde_json::to_string_pretty(&summaries)? + "\n")?;
@@ -134,6 +162,9 @@ async fn execute(cli: Cli) -> Result<(), CliError> {
         Command::Inspect { run_id, json } => {
             let store =
                 RedbEventStore::open_read_only(&database_path).map_err(RuntimeError::from)?;
+            if durable::recorded(&store, run_id, json, true)? {
+                return Ok(());
+            }
             let inspection = FlightRecorder::new(store).inspect(run_id)?;
             if json {
                 write_stdout(serde_json::to_string_pretty(&inspection)? + "\n")?;
@@ -144,6 +175,9 @@ async fn execute(cli: Cli) -> Result<(), CliError> {
         Command::Replay { run_id, json } => {
             let store =
                 RedbEventStore::open_read_only(&database_path).map_err(RuntimeError::from)?;
+            if durable::recorded(&store, run_id, json, false)? {
+                return Ok(());
+            }
             let projection = FlightRecorder::new(store).replay(run_id)?;
             if json {
                 write_stdout(serde_json::to_string_pretty(&projection)? + "\n")?;

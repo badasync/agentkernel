@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod durable;
 mod redaction;
 pub mod timing;
 
