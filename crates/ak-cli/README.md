@@ -86,3 +86,7 @@ The Rust example `interrupted` is for subprocess tests and demonstrations.
 It creates a fresh database with a historical clock, starts an action,
 prints `READY` after a durable commit and parks until the parent kills it.
 A normal `recover` with the current clock sees an expired lease immediately.
+
+The recovery count includes requeued leases, decisions on interrupted
+attempts and promoted retries. Deadline expiration can fail a pending
+task even when the count is zero. Use status to check the final state.

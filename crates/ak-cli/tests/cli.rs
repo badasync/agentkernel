@@ -350,3 +350,26 @@ fn unknown_effect_requires_operator_confirmation_of_exact_attempt() {
     assert_eq!(completed, success_json(&db, &["replay", run, "--json"]));
     assert!(!output(&db, &args).status.success());
 }
+
+#[test]
+fn deadline_expiration_is_distinct_from_recovered_work() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("test.redb");
+    let path = dir.path().join("script.json");
+    std::fs::write(&path,r#"{"input":{},"retry":{"policy":{"max_attempts":3,"initial_delay_ms":1,"max_delay_ms":1,"multiplier":1},"max_total_retries":2,"deadline_utc":"1970-01-01T00:00:00Z"}}"#).unwrap();
+    let queued = success_json(
+        &db,
+        &[
+            "run",
+            "--script",
+            path.to_str().unwrap(),
+            "--enqueue-only",
+            "--json",
+        ],
+    );
+    let run = queued["run_id"].as_str().unwrap();
+    assert_eq!(success_json(&db, &["recover", "--json"])["recovered"], 0);
+    let status = success_json(&db, &["status", run, "--json"]);
+    assert_eq!(status["state"], "Failed");
+    assert_eq!(status["tasks"][0]["action"]["attempts"], 0);
+}
