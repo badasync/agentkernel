@@ -130,3 +130,31 @@ fn committed_success_survives_concurrent_cancel() {
     );
     assert!(db.action_record(t.task_id).unwrap().completion.is_some());
 }
+
+#[test]
+fn late_known_failure_stops_without_consuming_retry_credit() {
+    use ak_core::retry::{Decision, StopReason};
+    for (failure, reason) in [
+        (Failure::Permanent, StopReason::Permanent),
+        (
+            Failure::Retryable {
+                retry_after_ms: None,
+            },
+            StopReason::CancellationRequested,
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let (db, t, l) = setup(&dir, true);
+        let attempt = db.start_action(t.task_id, l).unwrap();
+        db.cancel_run(t.run_id).unwrap();
+        assert_eq!(
+            db.fail_action(t.task_id, l, attempt, failure, 0).unwrap(),
+            Decision::Stop(reason)
+        );
+        drop(db);
+        let db = RedbEventStore::open(dir.path().join("db")).unwrap();
+        let projection = db.execution(t.run_id).unwrap();
+        assert_eq!(projection.state(), ExecutionState::Failed);
+        assert_eq!(projection.remaining_retries(), 2);
+    }
+}

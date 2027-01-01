@@ -497,7 +497,9 @@ impl ExecutionProjection {
         let failure = match report.cause {
             RetryCause::Failed(f) if self.owns(task_id, report.lease, now) => f,
             RetryCause::Interrupted
-                if !record.input.non_idempotent && now >= report.lease.expires_at =>
+                if self.state == ExecutionState::Running
+                    && !record.input.non_idempotent
+                    && now >= report.lease.expires_at =>
             {
                 Failure::Retryable {
                     retry_after_ms: None,
@@ -505,6 +507,13 @@ impl ExecutionProjection {
             }
             _ => return Err(ExecutionError::Transition),
         };
+        if self.state == ExecutionState::Cancelling {
+            use crate::retry::StopReason;
+            return Ok(Decision::Stop(match failure {
+                Failure::Permanent => StopReason::Permanent,
+                Failure::Retryable { .. } => StopReason::CancellationRequested,
+            }));
+        }
         let policy = self.retry_config.map(|c| c.policy).unwrap_or_default();
         Ok(policy.decide(
             failure,
@@ -726,7 +735,7 @@ impl ExecutionProjection {
                 Running
             }
             (
-                Running,
+                Running | Cancelling,
                 RetryDecided {
                     task_id,
                     report,
@@ -751,7 +760,7 @@ impl ExecutionProjection {
                     Decision::Stop(_) => TaskState::Failed,
                     _ => return Err(ExecutionError::Transition),
                 };
-                Running
+                self.state
             }
             (Running, RetryDue { task_id }) => {
                 let task = self
