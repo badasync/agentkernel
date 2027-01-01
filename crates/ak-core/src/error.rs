@@ -54,6 +54,8 @@ pub enum EventError {
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error(transparent)]
+    Retry(#[from] crate::retry::RetryError),
     #[error("worker lease expired or ownership changed")]
     StaleFencingToken,
     #[error("checkpoint {0} was not found")]

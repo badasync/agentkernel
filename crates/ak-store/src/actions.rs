@@ -4,6 +4,7 @@ use ak_core::{
     ActionId, AttemptId, IdempotencyKey, RunId, StoreError, TaskId, WorkflowId,
     action::{ActionRecord, MockAction, Outcome},
     execution::{ExecutionPayload as Payload, Lease, Task},
+    retry::RetryConfig,
 };
 use redb::ReadableTable;
 
@@ -22,9 +23,38 @@ impl RedbEventStore {
         action: ActionId,
         input: MockAction,
     ) -> Result<Task, StoreError> {
+        self.submit_inner(workflow, run, parent, action, input, None)
+    }
+
+    /// Configure a root on its first admission. Further submissions cannot
+    /// reset the retry budget, change the deadline or replace its policy.
+    pub fn submit_with_policy(
+        &self,
+        workflow: WorkflowId,
+        run: RunId,
+        action: ActionId,
+        input: MockAction,
+        config: RetryConfig,
+    ) -> Result<Task, StoreError> {
+        config.validate()?;
+        self.submit_inner(workflow, run, None, action, input, Some(config))
+    }
+
+    fn submit_inner(
+        &self,
+        workflow: WorkflowId,
+        run: RunId,
+        parent: Option<RunId>,
+        action: ActionId,
+        input: MockAction,
+        config: Option<RetryConfig>,
+    ) -> Result<Task, StoreError> {
         self.execution_update(|tx, q| {
             if let Some(existing) = q.run(run) {
-                if existing.workflow_id() != workflow || existing.parent_run_id() != parent {
+                if existing.workflow_id() != workflow
+                    || existing.parent_run_id() != parent
+                    || config.is_some_and(|c| existing.retry_config() != Some(c))
+                {
                     return Err(StoreError::IdentityConflict);
                 }
             } else if tx
@@ -78,6 +108,22 @@ impl RedbEventStore {
                     },
                 )?;
                 q.append(tx, run, now, Payload::RunStarted {})?;
+                let inherited = parent
+                    .and_then(|id| q.run(id))
+                    .and_then(|p| Some((p.retry_config()?, p.remaining_retries())));
+                if let Some((config, remaining_retries)) =
+                    inherited.or_else(|| config.map(|c| (c, c.max_total_retries)))
+                {
+                    q.append(
+                        tx,
+                        run,
+                        now,
+                        Payload::RetryConfigured {
+                            config,
+                            remaining_retries,
+                        },
+                    )?;
+                }
             }
             let task_id = TaskId::new();
             q.append(

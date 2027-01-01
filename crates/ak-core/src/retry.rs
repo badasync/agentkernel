@@ -156,6 +156,45 @@ impl RetryPolicy {
     }
 }
 
+/// Immutable workflow limits inherited by every continuation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryConfig {
+    pub policy: RetryPolicy,
+    pub max_total_retries: u32,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub deadline_utc: Option<OffsetDateTime>,
+}
+
+impl RetryConfig {
+    pub fn validate(self) -> Result<(), RetryError> {
+        self.policy.validate()?;
+        if self
+            .deadline_utc
+            .is_some_and(|t| t.offset() != UtcOffset::UTC)
+        {
+            return Err(RetryError::InvalidTime);
+        }
+        Ok(())
+    }
+}
+
+/// Only the scheduler may classify an expired pure attempt as interrupted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum RetryCause {
+    Failed(Failure),
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FailureReport {
+    pub lease: crate::execution::Lease,
+    pub attempt: crate::AttemptId,
+    pub cause: RetryCause,
+    pub sample: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
