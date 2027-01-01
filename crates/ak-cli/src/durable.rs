@@ -212,7 +212,7 @@ pub(super) fn execute(command: Commands, path: &Path) -> Result<(), CliError> {
                     write_stdout(format!("{}\n", json!({"recovered":count})))?;
                 } else {
                     write_stdout(format!(
-                        "Applied {count} recovery transitions. Use resume RUN_ID to execute ready work.\n"
+                        "Applied {count} lease recoveries, interrupted attempt decisions or retry promotions. Deadline expirations are excluded. Use resume RUN_ID to execute ready work.\n"
                     ))?;
                 }
                 Ok(())
