@@ -6,6 +6,10 @@ Notable changes are documented here. The project is currently unreleased.
 
 ### Added
 
+- Versioned execution journal and reducer alongside readable v1 flight recorder histories.
+- Bounded append operations, paginated reads, verified projection reuse and a dedicated storage worker.
+- Persistent FIFO task submission and atomic first claims with a 30-second lease.
+- Scheduler snapshots committed atomically with checkpoint events and validated against the journal on open.
 - Four-crate stable Rust workspace with core identifiers, versioned event envelopes, and lifecycle projection.
 - Transactional redb event persistence with schema versioning, global event-ID checks, run-head integrity checks, and restart-safe reads.
 - Mock agent recording with model, in-memory tool, checkpoint marker, and terminal events.
@@ -15,4 +19,4 @@ Notable changes are documented here. The project is currently unreleased.
 - Unit, integration, property, restart, corruption, and CLI process-restart tests.
 - Architecture, threat-model, ADR, contributor, security, roadmap, and DevOps documentation.
 - Cross-platform CI, dependency policy, and tag-triggered release verification without publishing steps.
-- Mission 01 handover reports (`CONDITIONALLY VERIFIED`; see [docs/reports/MISSION-01-REPORT.md](docs/reports/MISSION-01-REPORT.md)).
+- Mission 01 handover reports (`VERIFIED`; see [docs/reports/MISSION-01-REPORT.md](docs/reports/MISSION-01-REPORT.md)).
