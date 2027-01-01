@@ -123,6 +123,6 @@ CI defines stable and MSRV tests on Linux, macOS, and Windows, plus `cargo-audit
 
 ## Project status and naming
 
-The project is unreleased. Official repository: `https://github.com/badasync/agentkernel`. Mission 01 is **VERIFIED**. See [verification evidence](docs/reports/MISSION-01-REPORT.md#final-verification), [intended package names](docs/engineering/PROJECT-STATE.md) and the [Mission 02 task graph](docs/engineering/TASK-GRAPH.md).
+The project is unreleased. Official repository: `https://github.com/badasync/agentkernel`. Mission 01 and [Mission 02](docs/reports/MISSION-02-REPORT.md) are **VERIFIED** for their local mock scope. [Mission 03](docs/reports/MISSION-03-PROPOSAL.md) is a design proposal. See [verification evidence](docs/reports/MISSION-01-REPORT.md#final-verification), [intended package names](docs/engineering/PROJECT-STATE.md) and the [Mission 02 task graph](docs/engineering/TASK-GRAPH.md).
 
 Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Contributions are accepted under the same dual license. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [ROADMAP.md](ROADMAP.md), and [CHANGELOG.md](CHANGELOG.md).

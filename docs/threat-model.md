@@ -37,3 +37,11 @@ There is no direct remote provider or external tool attack surface. Prompt-injec
 ## Future security gates
 
 M2 must test crash points around durable intent and outcomes and must never automatically repeat an ambiguous external effect. M3 must use default-deny policy, explicit allowlists, bounded tools, network restrictions at execution boundaries, and approvals bound to run, action, normalized argument digest, principal, and expiry. Strong sandboxing and industrial actuation require independent designs and reviews.
+
+## Durable execution
+
+The [Mission 02 security review](reports/MISSION-02-SECURITY-REVIEW.md)
+covers leases, retries, operator authority, cancellation and unresolved
+effects. The database owner is trusted to reconcile ambiguous attempts.
+A lease protects local writes. It cannot undo effects or fence a remote
+system. Keep scripts and outputs free of credentials.

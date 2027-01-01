@@ -14,14 +14,15 @@ Status reflects this repository, not a release or adoption claim.
 - Exact-value redaction and no external execution surface.
 - Handover records: [report](docs/reports/MISSION-01-REPORT.md), [verification](docs/reports/MISSION-01-VERIFICATION.md), [security review](docs/reports/MISSION-01-SECURITY-REVIEW.md). [Release dry run](https://github.com/badasync/agentkernel/actions/runs/53044900830) passed.
 
-## M2 — Durable execution: in progress
+## M2 — Durable execution: verified
 
-- **Implemented (13/13)** — architecture, versioned execution events, bounded storage, FIFO admission, validated snapshots, worker fencing and renewal, workflow-scoped action identity, persistent retry budgets, recovery, reconciliation, cancellation mock runtime commands, process crash tests and contributor demos.
-- **Next** — Verify integrated changes and record release dry run. See the [task graph](docs/engineering/TASK-GRAPH.md).
+- **Implemented (13/13)** — architecture, versioned execution events, bounded storage, FIFO admission, validated snapshots, worker fencing and renewal, workflow-scoped action identity, persistent retry budgets, recovery, reconciliation, cancellation, mock runtime commands, process crash tests and contributor demos.
+- [Verification record](docs/reports/MISSION-02-VERIFICATION.md), [security assessment](docs/reports/MISSION-02-SECURITY-REVIEW.md) and [performance measurements](docs/reports/MISSION-02-PERFORMANCE.md).
 - No automatic repetition of ambiguous external outcomes and no exactly-once claim for arbitrary tools.
 
 ## M3 — Providers and policy-controlled tools: proposed
 
+- [Architecture proposal](docs/reports/MISSION-03-PROPOSAL.md) for streaming, budget reservation and operator approvals.
 - Model provider abstraction and a Kimi adapter after verifying the API contract.
 - Configurable endpoints, rustls, timeouts, bounded retries, and opt-in live smoke tests.
 - Default-deny policies, explicit tool allowlists, approval binding, and broader secret handling.

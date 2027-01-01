@@ -4,6 +4,10 @@ Notable changes are documented here. The project is currently unreleased.
 
 ## Unreleased
 
+### Verification
+
+- Completed the [Mission 02 verification](docs/reports/MISSION-02-VERIFICATION.md) for deterministic mock workflows. The release dry run produced verification artifacts only.
+
 ### Added
 
 - Reproducible subprocess recovery, cancellation demonstrations and a storage benchmark (#24, #25).

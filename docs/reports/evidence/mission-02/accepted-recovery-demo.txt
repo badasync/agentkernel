@@ -1,0 +1,70 @@
+   Compiling ak-cli v0.1.0 (<WORKSPACE>/crates/ak-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.59s
+Submitting, claiming and checkpointing one local action for 804d1feb-71fe-4119-84a7-85ad7dbad61a
+Killing writer 93431 during attempt one
+{
+  "recovered": 1
+}
+[
+  {
+    "checkpoint_id": "26c70f0e-5f35-49b6-8986-565a7ddd3825",
+    "last_committed_sequence": 5
+  }
+]
+{
+  "awaiting_reconciliation": false,
+  "cancellation": "None",
+  "event_count": 14,
+  "parent_run_id": null,
+  "remaining_retries": 0,
+  "retry": {
+    "deadline_utc": null,
+    "max_total_retries": 1,
+    "policy": {
+      "initial_delay_ms": 100,
+      "max_attempts": 3,
+      "max_delay_ms": 60000,
+      "multiplier": 2
+    }
+  },
+  "root_run_id": "804d1feb-71fe-4119-84a7-85ad7dbad61a",
+  "run_id": "804d1feb-71fe-4119-84a7-85ad7dbad61a",
+  "state": "Completed",
+  "tasks": [
+    {
+      "action": {
+        "attempts": 2,
+        "completion": "dab5c6ae-c377-407b-b6ae-d4c33301183d",
+        "input": {
+          "non_idempotent": false,
+          "permanent_failure": false,
+          "transient_failures": 0,
+          "value": 42
+        },
+        "latest": "bb654233-8d0f-40b6-8622-c0924e366879"
+      },
+      "action_id": "9e9c1dc3-bd95-4745-977c-62fd356b77d6",
+      "state": "Completed",
+      "task_id": "973cc273-32f5-40e7-9aa3-f6fba4f75e36"
+    }
+  ],
+  "workflow_id": "f201895f-5279-418b-8765-057a785c68de"
+}
+Resubmitting the same action and verifying that the history is unchanged
+[
+  "RunCreated",
+  "RunStarted",
+  "RetryConfigured",
+  "ActionProposed",
+  "TaskClaimed",
+  "WorkerCheckpointSaved",
+  "ActionStarted",
+  "RetryDecided",
+  "RetryDue",
+  "RunTaskClaimed",
+  "ActionStarted",
+  "ActionFinished",
+  "CheckpointSaved",
+  "RunCompleted"
+]
+Verified two distinct attempts, one committed completion and matching offline replay.

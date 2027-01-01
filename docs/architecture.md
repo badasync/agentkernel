@@ -1,6 +1,6 @@
 # Architecture
 
-## Implemented scope
+## Flight recorder scope (v1)
 
 Mission 01 is a local, single-user flight recorder with mock execution and deterministic recorded replay. It has no live provider, external tool executor, scheduler, durable resume, approval workflow, SDK, MCP server, or network service. The event log is the execution source of truth; run heads are derived integrity metadata and projections are rebuilt by reduction.
 
@@ -213,4 +213,4 @@ ADRs [0001](adr/0001-workspace-and-runtime.md), [0002](adr/0002-event-schema-and
 - Payload hashes and redb checksums are not keyed tamper-evidence. Backup tooling, retention, compaction, streaming export and restored-backup tests remain open.
 - The store recovers expired local work and reconciles ambiguous outcomes by attempt ID. See [ADR 0013](adr/0013-recovery.md). See [ADR 0014](adr/0014-cancellation.md) for cancellation and late outcomes. The CLI runs no persistent background worker.
 - No live provider, policy engine, external tool, sandbox, SDK, MCP integration, terminal UI, multi-agent orchestration or production readiness claim exists.
-- [ADR 0006](adr/0006-durable-execution-architecture.md) defines the target architecture. See the [task graph](engineering/TASK-GRAPH.md) for pending execution work and the [roadmap](../ROADMAP.md) for later milestones.
+- [ADR 0006](adr/0006-durable-execution-architecture.md) defines the target architecture. See the [task graph](engineering/TASK-GRAPH.md) for execution dependencies and the [roadmap](../ROADMAP.md) for later milestones.
