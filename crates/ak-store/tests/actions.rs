@@ -117,3 +117,54 @@ fn unknown_outcomes_and_incomplete_attempts_never_dispatch_twice() {
         );
     }
 }
+
+#[test]
+fn legacy_tasks_have_default_input_and_settlement_releases_capacity() {
+    let d = TempDir::new().unwrap();
+    let db = RedbEventStore::open(d.path().join("db")).unwrap();
+    let w = WorkflowId::new();
+    let r = RunId::new();
+    let a = ActionId::new();
+    let id = ak_core::TaskId::new();
+    db.submit_task(w, r, id, a).unwrap();
+    assert!(
+        db.submit_action(
+            w,
+            r,
+            None,
+            a,
+            MockAction {
+                value: 9,
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(
+        db.submit_action(w, r, None, a, MockAction::default())
+            .unwrap()
+            .task_id,
+        id
+    );
+    for _ in 1..ak_store::TASK_CAPACITY {
+        db.submit_task(w, r, ak_core::TaskId::new(), ActionId::new())
+            .unwrap();
+    }
+    let TaskState::Leased(l) = db.claim_task(WorkerId::new()).unwrap().unwrap().state else {
+        panic!()
+    };
+    let attempt = db.start_action(id, l).unwrap();
+    db.finish_action(id, l, attempt, Outcome::Completed)
+        .unwrap();
+    let c = db.save_checkpoint(r).unwrap();
+    let snapshot = db.checkpoint(c).unwrap();
+    assert!(snapshot.completed_actions.contains_key(&a));
+    assert!(!snapshot.pending_actions.contains_key(&a));
+    db.submit_task(
+        WorkflowId::new(),
+        RunId::new(),
+        ak_core::TaskId::new(),
+        ActionId::new(),
+    )
+    .unwrap();
+}
