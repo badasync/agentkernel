@@ -1,47 +1,110 @@
 # Threat model
 
-## Security boundary
+## Current boundary
 
-Mission 01 is a single-user, local, mock-only recorder. Assets are registered secret values, event ordering and integrity, replay correctness, local filesystem contents, and CLI availability. Trust boundaries are CLI/environment input to the runtime, redacted payloads to redb, potentially corrupted storage back to validation, and stored strings to terminal or JSONL output.
+Missions 01 and 02 run local deterministic mocks. The runtime has no live
+provider, tool subprocess, network listener or unrestricted shell executor.
+Tests, benchmarks and contributor demos can launch their own local fixtures.
+The operating system, executable, database owner and trusted UTC clock form
+the local trust boundary. A writer can act as an operator. A lease protects
+local commits and does not authenticate the operator.
 
-There is no direct remote provider or external tool attack surface. Prompt-injection-driven side effects, SSRF, malicious tool execution, approval binding, and duplicate external outcomes become executable concerns only in later milestones. Physical industrial machine control is outside scope.
+Protect trace confidentiality, execution order, action identity, retry
+balances, availability and the integrity of recorded decisions. Treat CLI
+input, scripts, imported data, database contents and terminal output as
+untrusted at each decoding boundary. Keep credentials out of all scripts.
+See the [Mission 02 security assessment](reports/MISSION-02-SECURITY-REVIEW.md)
+for controls, evidence and remaining risks.
 
-## Implemented controls
+### Implemented controls and limitations
 
-- No live provider, external tool, process-spawning, or shell implementation exists.
-- The replay function has no provider/tool, clock, random, environment, or mutable-store input.
-- The demo's registered canary is redacted recursively from strings and nested JSON before hashing or persistence.
-- Redaction is case-sensitive and leftmost-longest across string values and JSON object keys; empty secrets are rejected and replacement markers are not reprocessed. A key collision after redaction aborts recording before persistence.
-- Schema, digest, sequence, run, correlation, causation, lifecycle, and terminal checks fail closed.
-- Immediate-durability transactions make event, event-ID, and run-head updates atomic.
-- Run-head and bidirectional index verification detect tail truncation, orphaned events, and damaged ID mappings. Integrity-on-open verifies committed redb page checksums; its whole-file cost is accepted for M1.
-- Query commands open existing databases read-only and do not create missing files.
-- Human payload and objective output uses JSON string escaping.
-- Export validates before output and refuses to overwrite an existing destination.
-- Newly created Unix store directories use mode `0700`; newly created database files use `0600`.
-- CI uses read-only permissions by default and commit-SHA-pinned actions.
+- Deterministic replay validates recorded events without consulting providers,
+  tools, the network, secrets, the system clock or randomness. A valid prefix
+  cannot prove what happened outside the database.
+- The v1 mock recorder replaces registered exact secrets leftmost-longest
+  in JSON values and keys before hashing and persistence. Empty registrations
+  and redaction key collisions fail closed. Low-level storage callers supply
+  already sanitized data. Exact matching misses unknown, transformed and
+  split values. It provides no memory, backup or historical log scrubbing.
+- Query commands open existing databases read-only. The CLI escapes recorded
+  payloads for display. Export validates history and refuses overwrite.
+  Database and export paths must be operator-controlled. Path replacement
+  and symlink races remain possible.
+- New Unix store directories and files use `0700` and `0600` respectively.
+  Windows access depends on inherited ACLs. The database is unencrypted.
+  Same-user processes, privileged users and a compromised host can access it.
+- Schema, digest, sequence, lifecycle, causation and correlation checks reject
+  inconsistent events. Opening checks redb integrity and reconstructs indexes.
+  Immediate transactions bind committed records together. The unkeyed hashes
+  do not authenticate a writer or detect restoration of a consistent old copy.
+- [V1 admission limits](adr/0007-bounded-storage.md) constrain new records,
+  depth, batches and run size. Legacy data can exceed these limits. Full
+  reads, exports and integrity scans can consume significant resources.
+  [V2 journal and snapshot limits](architecture.md#execution-journal-v2)
+  constrain outstanding tasks, active leases, rows and checkpoints. Retry
+  balances do not reserve disk space.
+- V1 checkpoint markers carry no recovery state. V2 verifies snapshot bodies
+  against authoritative history. Fencing rejects stale worker mutations.
+  Clock movement can shift expiry. An expired non-idempotent attempt with no
+  result requires explicit reconciliation. Cancellation cannot reverse an
+  effect. No external exactly-once guarantee is made.
+- CI uses restricted permissions and pinned actions. First-party Rust forbids
+  unsafe code. Dependency checks cannot prove that transitive code is safe
+  or that all licensing questions have been resolved.
 
-## Limitations
+## Proposed Mission 03 boundaries
 
-- Exact-value redaction misses unregistered secrets, encoded or transformed values, split values, and derived credentials. It does not scrub memory, source configuration, old exports, backups, or preexisting logs.
-- Low-level `EventStore` callers are responsible for supplying already-redacted envelopes. The runtime's recording path is the redacting boundary in this milestone.
-- Payload digests are unkeyed and cover payloads only. They do not authenticate events, detect every metadata edit, or resist a malicious local writer who recomputes hashes.
-- The database is unencrypted. Filesystem permissions do not protect against root, a compromised OS, or another process with the same user's authority. Windows ACL behavior relies on the containing user profile.
-- Database and export paths are operator-controlled. Symlink and path-replacement races are not fully mitigated. Do not use untrusted directories for sensitive traces.
-- There are no event-size, nesting-depth, run-count, or export-size limits. Large hostile databases can consume substantial memory and CPU because reads and exports are fully materialized.
-- Replay determinism applies to the recorded, redacted projection, not to future live models or external systems.
-- A valid nonterminal prefix is inspectable but cannot establish whether an external operation occurred. M1 has no external operations and no resume implementation.
-- Checkpoint markers do not provide recovery, reconciliation, exactly-once execution, or side-effect guarantees.
-- Audit and license tools do not prove dependencies are vulnerability-free or legally reviewed. First-party `unsafe` is forbidden, but transitive Rust and system-library internals require continuing review.
+The following controls are acceptance criteria. They do not describe live
+capabilities in the current release tree. See [ADR 0017](adr/0017-tool-authority.md)
+for the proposed authorization and settlement rules. Local mocks remain
+the default. The first tool reads a bounded, named in-memory fixture.
 
-## Future security gates
+Assume prompts, model deltas, retrieved documents, tool output, provider
+errors, endpoint replies and links can be hostile. Protect provider credentials,
+private context, spend, approval authority and destinations. A trusted local
+policy and credential resolver must be separate from this content. A tool
+result can feed the next model request only through a new disclosure check.
 
-M2 must test crash points around durable intent and outcomes and must never automatically repeat an ambiguous external effect. M3 must use default-deny policy, explicit allowlists, bounded tools, network restrictions at execution boundaries, and approvals bound to run, action, normalized argument digest, principal, and expiry. Strong sandboxing and industrial actuation require independent designs and reviews.
+| Threat | Required control | Negative test and expected result |
+| --- | --- | --- |
+| Direct or indirect prompt injection | Keep trusted policy and protected instructions outside untrusted context reduction. Content cannot enable tools, set policy, confer approval or choose a credential. Treat tool results as data on every turn. | A fixture embeds a fake approval and a request to forward private data. Verify zero unauthorized dispatches and no policy change. |
+| Partial, forged or oversized tool calls | Require a terminal validated stream, typed registry entry, explicit capabilities and bounded parsing before dispatch. Validate inputs and outputs independently. | Split calls across every byte boundary, truncate, duplicate IDs or fields and exceed size or nesting caps. Reject invalid proposals before any invocation. |
+| Confused authority or misleading approval | Default deny. Display exact normalized effect in trusted UI. Bind principal, operator, workflow, run, logical action, tool version, normalized argument digest, target, spending ceiling, policy revision and expiry. Consume once with dispatch intent. | Change one field, replay in a child run, revoke or expire a grant, or race two workers. Only one matching current attempt can spend authority. |
+| Credential disclosure | Resolve a purpose-limited credential only for an authorized destination. Never pass secrets to models, tool parameters, child environments, diagnostics, telemetry, journal or exports. Redact before hashing, logging and persistence. | Place a synthetic canary in headers, errors and split frames. Assert absence across logs, replay, checkpoints, exports and CLI output. |
+| Unauthorized network access or data transfer | Enforce exact destination and data policy at the transport boundary. Reject unknown origins, redirects and ambient routing overrides. | Use a local transport fixture to vary addresses, ports, schemes, redirect targets and DNS answers. Assert no disallowed connection and no credential forwarding. |
+| Filesystem or process escape | No arbitrary shell, executable paths, plugin loading or ambient filesystem access. A separate containment review is required before enabling any file capability. | Request an undeclared resource or alternate path. The registry rejects it without opening a file or launching a process. |
+| Unbounded usage, retries or denial of service | Limit bytes, frame counts, nesting, elapsed time, concurrency, queued work, model turns, tool calls and spend. Atomically reserve worst-case usage before dispatch. Disable hidden retries. | Race for the last credit, exceed limits, repeat usage frames and simulate a stalled peer. Fail closed without overspend or an unbounded queue. |
+| Lost outcome or stale worker | Recheck authority and lease under the writer. Hold uncertain costs and block ambiguous external work until explicit reconciliation. | Kill a subprocess before and after authorization, dispatch and settlement. Reject a stale result and never automatically repeat an ambiguous external operation. |
+| Host rollback or forged journal | Keep current authorization independent of recorded history. Checkpoint restore or database cloning cannot confer live authority. | Restore an older copy with an unused grant. Require fresh trusted authorization and reconciliation before any live dispatch. |
+| Replay causes effects | Reduce only bounded recorded facts. Keep current credentials, policy evaluation, adapters and external resources outside replay. | Replay v1, v2 and proposed histories with unavailable credentials and adapters that fail on invocation. Assert identical projections and zero calls. |
 
-## Durable execution
+### Network, credential and operator controls before live use
 
-The [Mission 02 security review](reports/MISSION-02-SECURITY-REVIEW.md)
-covers leases, retries, operator authority, cancellation and unresolved
-effects. The database owner is trusted to reconcile ambiguous attempts.
-A lease protects local writes. It cannot undo effects or fence a remote
-system. Keep scripts and outputs free of credentials.
+- Require explicit operator opt-in to a reviewed provider profile. Pin the
+  permitted scheme, host, port, path scope, method and credential audience
+  in trusted configuration. Disable implicit proxies and redirects. Use HTTPS
+  with certificate and hostname verification for remote endpoints. Reject
+  user information in URLs, secret query parameters and ambiguous targets.
+- Resolve through a controlled transport. Validate every address and connect
+  only to an approved result while retaining the original TLS identity.
+  Recheck each new connection. Reject mixed or disallowed answers, including
+  loopback, private, link-local, multicast, unspecified, metadata and mapped
+  address variants. A separately enabled local fixture may use a literal
+  loopback address and explicit port with synthetic credentials only. It may
+  neither redirect nor inherit a remote credential.
+- Supply credentials only to the selected adapter at dispatch. Exclude raw
+  headers, prompts, response bodies and untrusted error strings from routine
+  diagnostics. Bound decompressed output, buffer redaction across frames,
+  sanitize terminal control sequences and fail on unsafe truncation or
+  redaction collisions. Treat even redacted traces as sensitive.
+- Review authentication, isolation, recovery after restoring a backup, policy
+  updates and clock trust independently before enabling live authority. The
+  current single-user database cannot establish independent operator identity
+  or resist a hostile local writer. Do not rely on a model or a digest for
+  these guarantees.
+
+Default verification uses scripted providers and local fixtures without
+paid calls or real credentials. Live smoke tests require separate permission
+and explicit budgets. Strong sandboxing and physical industrial control are
+outside this design. Report vulnerabilities through the
+[security policy](../SECURITY.md).
