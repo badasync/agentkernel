@@ -6,6 +6,7 @@ mod error;
 mod event;
 pub mod execution;
 mod id;
+pub mod provider;
 pub mod retry;
 mod state;
 mod store;
