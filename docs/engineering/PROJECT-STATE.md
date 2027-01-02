@@ -11,7 +11,7 @@
 |---|---|---|
 | Mission 01 — Flight Recorder Foundation | `VERIFIED` | [Seven gates closed](../reports/MISSION-01-REPORT.md#final-verification) at the Mission 01 closeout |
 | Mission 02 — Durable Execution Engine | `VERIFIED` | [13 of 13 tasks](TASK-GRAPH.md) for deterministic local mock workflows |
-| Mission 03 — Agent Intelligence Layer | `IN PROGRESS` | [1 of 14 tasks](TASK-GRAPH.md) on architecture merge. Provider and policy contracts are next. |
+| Mission 03 — Agent Intelligence Layer | `IN PROGRESS` | [2 of 14 tasks](TASK-GRAPH.md) delivered. Live verification remains separate. |
 
 The original seven-task baseline at `5f025b5` passed 69 tests locally on stable Rust. The [integrated implementation](../reports/MISSION-02-VERIFICATION.md) passed 98 tests each on stable and Rust 1.90.0 locally, all eight required hosted checks and a non-publication release dry run.
 

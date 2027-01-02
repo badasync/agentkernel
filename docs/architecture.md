@@ -223,3 +223,11 @@ crate boundaries and integration order. See [provider contracts](adr/0015-provid
 and the [threat model](threat-model.md). New operator commands and live
 integrations remain pending. The [optional alpha plan](reports/MISSION-02-ALPHA-PLAN.md)
 covers only the verified Mission 02 baseline.
+
+### Provider contracts (#51)
+
+The core provider module validates capabilities, usage, context groups and
+ordered normalized frames. The runtime adds a pull-based provider port and
+a scripted fixture. A stream failure can leave committed partial frames.
+Only successful terminal validation exposes a tool proposal. These library
+contracts supply no dispatch authority or live transport.

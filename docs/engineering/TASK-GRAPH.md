@@ -82,14 +82,14 @@ See [ADR 0006](../adr/0006-durable-execution-architecture.md) for the execution 
 
 ## Mission 03 — Agent Intelligence Layer
 
-[Milestone](https://github.com/badasync/agentkernel/milestone/3) · 1 of 14 tasks delivered on architecture merge.
+[Milestone](https://github.com/badasync/agentkernel/milestone/3) · 2 of 14 tasks delivered.
 [Architecture](../adr/0018-agent-composition.md) governs the boundaries.
 The status below describes the tree containing this document.
 
 | Task | Issue | Depends on | Status |
 | --- | --- | --- | --- |
 | M3-01 | [#50 Define architecture, threat model and acceptance gates](https://github.com/badasync/agentkernel/issues/50) | Mission 02 | Delivered |
-| M3-02 | [#51 Provider contracts, context and streaming](https://github.com/badasync/agentkernel/issues/51) | #50 | Pending |
+| M3-02 | [#51 Provider contracts, context and streaming](https://github.com/badasync/agentkernel/issues/51) | #50 | Delivered |
 | M3-03 | [#52 Tool registry and authorization](https://github.com/badasync/agentkernel/issues/52) | #50 | Pending |
 | M3-04 | [#53 Durable agent journal and budgets](https://github.com/badasync/agentkernel/issues/53) | #51, #52 | Pending |
 | M3-05 | [#54 Approval lifecycle and mock loop](https://github.com/badasync/agentkernel/issues/54) | #53 | Pending |
