@@ -4,6 +4,10 @@ Notable changes are documented here. The project is currently unreleased.
 
 ## Unreleased
 
+### Design
+
+- [Mission 03 architecture](docs/adr/0018-agent-composition.md) and [threat model](docs/threat-model.md) for durable model calls and controlled tools (#50).
+
 ### Verification
 
 - Completed the [Mission 02 verification](docs/reports/MISSION-02-VERIFICATION.md) for deterministic mock workflows. The release dry run produced verification artifacts only.

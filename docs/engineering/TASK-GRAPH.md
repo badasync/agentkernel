@@ -79,3 +79,40 @@ Changes to shared reducers and storage contracts were serialized. Reviewers chec
 4. **Runtime CLI (#23) → crash testing (#24) → demonstration (#25).** Exercise the public commands across actual process termination and restart.
 
 See [ADR 0006](../adr/0006-durable-execution-architecture.md) for the execution contracts and [ADR 0008](../adr/0008-durable-task-queue.md) for the initial claim boundary.
+
+## Mission 03 — Agent Intelligence Layer
+
+[Milestone](https://github.com/badasync/agentkernel/milestone/3) · 1 of 14 tasks delivered on architecture merge.
+[Architecture](../adr/0018-agent-composition.md) governs the boundaries.
+The status below describes the tree containing this document.
+
+| Task | Issue | Depends on | Status |
+| --- | --- | --- | --- |
+| M3-01 | [#50 Define architecture, threat model and acceptance gates](https://github.com/badasync/agentkernel/issues/50) | Mission 02 | Delivered |
+| M3-02 | [#51 Provider contracts, context and streaming](https://github.com/badasync/agentkernel/issues/51) | #50 | Pending |
+| M3-03 | [#52 Tool registry and authorization](https://github.com/badasync/agentkernel/issues/52) | #50 | Pending |
+| M3-04 | [#53 Durable agent journal and budgets](https://github.com/badasync/agentkernel/issues/53) | #51, #52 | Pending |
+| M3-05 | [#54 Approval lifecycle and mock loop](https://github.com/badasync/agentkernel/issues/54) | #53 | Pending |
+| M3-06 | [#55 Agent configuration and operator CLI](https://github.com/badasync/agentkernel/issues/55) | #54 | Pending |
+| M3-07 | [#56 HTTP transport and secret isolation](https://github.com/badasync/agentkernel/issues/56) | #51 | Pending |
+| M3-08 | [#57 OpenAI adapter](https://github.com/badasync/agentkernel/issues/57) | #56 | Pending |
+| M3-09 | [#58 Anthropic adapter](https://github.com/badasync/agentkernel/issues/58) | #56 | Pending |
+| M3-10 | [#59 OpenAI-compatible adapter](https://github.com/badasync/agentkernel/issues/59) | #57 | Pending |
+| M3-11 | [#60 Live adapter composition and demos](https://github.com/badasync/agentkernel/issues/60) | #55, #57, #58, #59 | Pending |
+| M3-12 | [#61 Adversarial and process reliability tests](https://github.com/badasync/agentkernel/issues/61) | #60 | Pending |
+| M3-13 | [#62 Performance and observability](https://github.com/badasync/agentkernel/issues/62) | #61 | Pending |
+| M3-14 | [#63 Verification and handover](https://github.com/badasync/agentkernel/issues/63) | #62 | Pending |
+
+### Integration rules
+
+- Develop provider contracts and tool policy independently after #50. Agree
+  on stable IDs and canonical typed inputs before extending the reducer.
+- Integrate reservations, grant consumption and recovery under the single
+  writer. Test rejection and restart before exposing operator commands.
+- Isolate transport from the offline loop. Review each adapter in a separate
+  PR against local fixtures. A supported wire subset is specific to a profile.
+- Land integrated adversarial testing before collecting performance evidence.
+  Keep credentials and paid requests out of default checks. Record consent,
+  limits and outcomes separately if an operator authorizes live verification.
+- Keep reports and evidence tied to the reviewed source. Only classify the
+  mission verified after all acceptance criteria pass.

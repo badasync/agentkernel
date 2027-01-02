@@ -214,3 +214,12 @@ ADRs [0001](adr/0001-workspace-and-runtime.md), [0002](adr/0002-event-schema-and
 - The store recovers expired local work and reconciles ambiguous outcomes by attempt ID. See [ADR 0013](adr/0013-recovery.md). See [ADR 0014](adr/0014-cancellation.md) for cancellation and late outcomes. The CLI runs no persistent background worker.
 - No live provider, policy engine, external tool, sandbox, SDK, MCP integration, terminal UI, multi-agent orchestration or production readiness claim exists.
 - [ADR 0006](adr/0006-durable-execution-architecture.md) defines the target architecture. See the [task graph](engineering/TASK-GRAPH.md) for execution dependencies and the [roadmap](../ROADMAP.md) for later milestones.
+
+## Mission 03 design
+
+The [composition decision](adr/0018-agent-composition.md) defines future
+crate boundaries and integration order. See [provider contracts](adr/0015-provider.md),
+[durability](adr/0016-agent-journal.md), [tool authority](adr/0017-tool-authority.md)
+and the [threat model](threat-model.md). New operator commands and live
+integrations remain pending. The [optional alpha plan](reports/MISSION-02-ALPHA-PLAN.md)
+covers only the verified Mission 02 baseline.

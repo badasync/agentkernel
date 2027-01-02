@@ -16,7 +16,7 @@ These instructions govern all human and AI engineering agents working in `badasy
 
 - **Mission 01 (`VERIFIED`):** Flight Recorder (`ak-core`, `ak-store`, `ak-runtime`, `ak-cli`). See [docs/reports/MISSION-01-REPORT.md](docs/reports/MISSION-01-REPORT.md).
 - **Mission 02 (`VERIFIED`):** Durable Execution Engine for deterministic local mocks. See [verification](docs/reports/MISSION-02-VERIFICATION.md).
-- **Mission 03 (`PROPOSED`):** [Providers and controlled tools](docs/reports/MISSION-03-PROPOSAL.md). No live integrations are enabled.
+- **Mission 03 (`IN PROGRESS`):** [Agent Intelligence Layer](docs/adr/0018-agent-composition.md). Use fixture verification by default. Live requests require explicit authorization, a reviewed profile and bounded spend.
 
 ## Mandatory Issue-to-Merge Workflow
 
