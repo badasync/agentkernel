@@ -20,10 +20,10 @@ Status reflects this repository, not a release or adoption claim.
 - [Verification record](docs/reports/MISSION-02-VERIFICATION.md), [security assessment](docs/reports/MISSION-02-SECURITY-REVIEW.md) and [performance measurements](docs/reports/MISSION-02-PERFORMANCE.md).
 - No automatic repetition of ambiguous external outcomes and no exactly-once claim for arbitrary tools.
 
-## M3 — Providers and policy-controlled tools: proposed
+## M3 — Agent Intelligence Layer: in progress
 
 - [Architecture proposal](docs/reports/MISSION-03-PROPOSAL.md) for streaming, budget reservation and operator approvals.
-- Model provider abstraction and a Kimi adapter after verifying the API contract.
+- [Provider plan](docs/adr/0015-provider.md) for the mock, OpenAI, Anthropic and a restricted OpenAI-compatible profile.
 - Configurable endpoints, rustls, timeouts, bounded retries, and opt-in live smoke tests.
 - Default-deny policies, explicit tool allowlists, approval binding, and broader secret handling.
 - Path canonicalization, network restrictions, and independent tool-security review.

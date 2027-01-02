@@ -1,6 +1,6 @@
 # ADR 0015 — Provider interfaces, context and bounded streaming
 
-Proposed for Mission 03 [issue #50](https://github.com/badasync/agentkernel/issues/50).
+Accepted on merge for Mission 03 [issue #50](https://github.com/badasync/agentkernel/issues/50).
 Extends ADRs 0001, 0002, 0004, 0005 and 0010–0014.
 Companion decisions 0016 and 0017 govern durable accounting and controlled tools.
 This decision grants no permission to contact providers or spend money.

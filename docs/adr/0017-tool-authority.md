@@ -1,6 +1,6 @@
 # ADR 0017 — Tool contracts, policy decisions and durable approval
 
-**Proposed for [#50](https://github.com/badasync/agentkernel/issues/50).** This is a design decision for review. It enables
+**Accepted on merge for [#50](https://github.com/badasync/agentkernel/issues/50).** It enables
 no provider, network access, credential use, shell or external action.
 
 ## Context

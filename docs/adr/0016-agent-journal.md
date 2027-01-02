@@ -1,6 +1,6 @@
 # ADR 0016 — Durable agent state, reservations and recovery
 
-Proposed for [#50](https://github.com/badasync/agentkernel/issues/50).
+Accepted on merge for [#50](https://github.com/badasync/agentkernel/issues/50).
 Extends ADRs 0008–0014. [ADR 0015](0015-provider.md) defines the provider
 protocol and [ADR 0017](0017-tool-authority.md) defines tool authority. This decision specifies the storage contract.
 It enables no service, spending or external execution.

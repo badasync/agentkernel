@@ -1,6 +1,6 @@
 # Mission 03 proposal — Providers and controlled tools
 
-**Status: proposed.** This document grants no permission to implement adapters,
+**Historical proposal.** See [the architecture decision](../adr/0018-agent-composition.md) for current scope and adapter priorities. This document grants no permission to implement adapters,
 call a service, spend money or execute an external tool. The local mock path
 remains the default. Mission 02 replay must keep working offline.
 
