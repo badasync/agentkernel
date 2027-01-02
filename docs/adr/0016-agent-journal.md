@@ -139,13 +139,29 @@ validation. Reject zero divisors, overflow, unknown or stale prices,
 unsupported currencies and unbounded work. Fixtures use explicit prices,
 including an explicit zero for free work.
 
-For every dimension require
+Persist separate input and output token ceilings per request, run and
+workflow. Check `run_spent + run_held + requested_maximum <= run_cap`
+for each token dimension in the same transaction as the workflow check.
+A child starts with zero run usage under the inherited run ceilings and
+retains the parent's workflow totals. A resumed run retains both sets of
+counters. Reconstruct both from reservations and outcomes. Never reset
+workflow limits at a continuation boundary.
+
+Record the estimated input, estimator revision and conservative bound
+at dispatch. Label local estimates, provider-reported usage and operator
+adjustments distinctly and retain their attempt and evidence references.
+Never infer a measured final charge from an estimate or partial frame.
+Require explicit reconciliation for missing final usage.
+
+For every workflow dimension require
 `spent + outstanding reservations + requested maximum <= workflow cap`
 and enforce the per-attempt ceiling. Reserve a conservative input bound
 and the maximum permitted output before dispatch. Concurrent contenders
 serialize at the writer. Count one logical step on proposal and
-one invocation on dispatch. Each retry consumes another invocation. Bound
-both counters across continuations. Apply the recorded price revision to
+one invocation on dispatch. Model and tool attempts have separate
+persistent maxima. Check and increment the applicable counter atomically.
+Each retry consumes another invocation. Bound all three counters across
+continuations. Apply the recorded price revision to
 separately billable categories. Do not add cache or reasoning tokens to
 totals that already include them. Record cumulative usage observations without
 debiting per frame. Validate monotonicity and settlement against the
@@ -217,7 +233,9 @@ transport retry may bypass this accounting.
 ## Acceptance evidence required
 
 Preserve v1 and legacy v2 fixtures, including checkpoint digests. Exercise
-concurrent last-credit dispatch, duplicate usage, price changes, rounding,
+independent run and workflow exhaustion, model and tool invocation caps,
+restart, child balances, lost usage, estimate provenance, concurrent
+last-credit dispatch, duplicate usage, price changes, rounding,
 overflow, continuation resets, mismatched grants and stale leases. Verify
 shared cooldown across workflows, clock shifts and Retry-After beyond the
 maximum delay. Test exhausted journal and snapshot capacity. Kill real
