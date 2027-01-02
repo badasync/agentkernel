@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod durable;
+pub mod provider;
 mod redaction;
 pub mod timing;
 
